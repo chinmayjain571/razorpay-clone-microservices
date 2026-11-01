@@ -1,11 +1,12 @@
 package com.project.razorpay.payment_service.service.impl;
 
+import com.project.razorpay.common_lib.dto.FindOrCreateCustomerRequest;
 import com.project.razorpay.common_lib.enums.EventAggregateType;
 import com.project.razorpay.common_lib.enums.OrderStatus;
 import com.project.razorpay.common_lib.exception.BusinessRuleViolationException;
 import com.project.razorpay.common_lib.exception.DuplicateResourceException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
-import com.project.razorpay.merchant_service.service.CustomerService;
+import com.project.razorpay.payment_service.client.CustomerServiceClient;
 import com.project.razorpay.payment_service.dto.request.CreateOrderRequest;
 import com.project.razorpay.payment_service.dto.response.OrderResponse;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;
@@ -37,7 +38,7 @@ public class OrderServiceImpl implements OrderService {
     private final PaymentRepository paymentRepository;
     private final PaymentMapper paymentMapper;
     private final OrderMapper  orderMapper;
-    private final CustomerService customerService;
+    private final CustomerServiceClient customerServiceClient;
     private final OutboxEventPublisher eventPublisher;
 
     @Value("${payment.order.default-order-expiry-minutes:30}")
@@ -52,10 +53,11 @@ public class OrderServiceImpl implements OrderService {
 
         UUID customerId = null;
         if (request.customer() != null) {
-            customerId = customerService.findOrCreate(merchantId,
-                    request.customer().email(),
-                    request.customer().name(),
-                    request.customer().phone()
+            customerId = customerServiceClient.findOrCreate(
+                    new FindOrCreateCustomerRequest(merchantId,
+                            request.customer().email(),
+                            request.customer().name(),
+                            request.customer().phone())
             );
         }
 

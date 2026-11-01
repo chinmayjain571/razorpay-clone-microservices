@@ -1,9 +1,9 @@
 package com.project.razorpay.payment_service.processor.strategy;
 
+import com.project.razorpay.common_lib.dto.PaymentProcessorRequest;
+import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.util.RandomizerUtil;
 import com.project.razorpay.payment_service.processor.PaymentProcessor;
-import com.project.razorpay.payment_service.processor.dto.PaymentProcessorRequest;
-import com.project.razorpay.payment_service.processor.dto.PaymentProcessorResponse;
 import org.springframework.stereotype.Component;
 
 @Component

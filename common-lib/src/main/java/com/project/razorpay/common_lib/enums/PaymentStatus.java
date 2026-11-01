@@ -10,5 +10,6 @@ public enum PaymentStatus {
     CANCELLED,
     REFUNDED,
     PARTIALLY_REFUNDED,
+    SETTLED,
     AUTH_EXPIRED
 }

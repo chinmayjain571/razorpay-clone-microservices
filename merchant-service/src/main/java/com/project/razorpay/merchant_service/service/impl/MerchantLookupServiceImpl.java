@@ -4,7 +4,7 @@ import com.project.razorpay.common_lib.dto.SettlementBankDetails;
 import com.project.razorpay.common_lib.dto.WebhookTarget;
 import com.project.razorpay.common_lib.enums.MerchantStatus;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
-import com.project.razorpay.merchant_service.api.MerchantLookupService;
+import com.project.razorpay.merchant_service.service.MerchantLookupService;
 import com.project.razorpay.merchant_service.entity.Merchant;
 import com.project.razorpay.merchant_service.repository.MerchantRepository;
 import com.project.razorpay.merchant_service.repository.WebhookConfigRepository;
@@ -53,8 +53,8 @@ public class MerchantLookupServiceImpl implements MerchantLookupService {
     }
 
     @Override
-    public SettlementBankDetails getSettlementBankDetailsForUpdate(UUID merchantId) {
-        Merchant merchant = merchantRepository.findByIdForUpdate(merchantId).orElseThrow(
+    public SettlementBankDetails getSettlementBankDetails(UUID merchantId) {
+        Merchant merchant = merchantRepository.findById(merchantId).orElseThrow(
                 () -> new ResourceNotFoundException("Merchant", merchantId));
 
         return new SettlementBankDetails(

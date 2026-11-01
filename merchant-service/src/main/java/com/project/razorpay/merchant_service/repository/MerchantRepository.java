@@ -18,8 +18,4 @@ public interface MerchantRepository extends JpaRepository<Merchant, UUID> {
     boolean existsByEmail(String email);
 
     List<Merchant> findByStatus(MerchantStatus status);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select m from Merchant m where m.id = :merchantId")
-    Optional<Merchant> findByIdForUpdate(@Param("merchantId") UUID merchantId);
 }

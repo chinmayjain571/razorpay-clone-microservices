@@ -1,17 +1,17 @@
 package com.project.razorpay.vault_service.service.impl;
 
+import com.project.razorpay.common_lib.dto.PaymentProcessorRequest;
+import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.entity.Money;
 import com.project.razorpay.common_lib.enums.CardBrand;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.common_lib.util.RandomizerUtil;
-import com.project.razorpay.payment_service.processor.PaymentProcessorRouter;
-import com.project.razorpay.payment_service.processor.dto.PaymentProcessorRequest;
-import com.project.razorpay.payment_service.processor.dto.PaymentProcessorResponse;
 import com.project.razorpay.vault_service.config.VaultEncryptionConfig;
 import com.project.razorpay.vault_service.dto.request.TokenizeRequest;
 import com.project.razorpay.vault_service.dto.response.TokenizeResponse;
 import com.project.razorpay.vault_service.entity.CardToken;
 import com.project.razorpay.vault_service.entity.VaultCard;
+import com.project.razorpay.vault_service.processor.CardPaymentProcessor;
 import com.project.razorpay.vault_service.repository.CardTokenRepository;
 import com.project.razorpay.vault_service.repository.VaultCardRepository;
 import com.project.razorpay.vault_service.service.VaultService;
@@ -35,7 +35,7 @@ public class VaultServiceImpl implements VaultService {
     private final CardTokenRepository cardTokenRepository;
     private final VaultCardRepository vaultCardRepository;
     private final BytesEncryptor dekEncrypter;
-    private final PaymentProcessorRouter paymentProcessorRouter;
+    private final CardPaymentProcessor  cardPaymentProcessor;
 
     @Override
     @Transactional
@@ -91,7 +91,7 @@ public class VaultServiceImpl implements VaultService {
             PaymentProcessorRequest paymentProcessorRequest = PaymentProcessorRequest
                     .card(paymentId, pan, expiry, amount, methodDetails);
 
-            PaymentProcessorResponse response = paymentProcessorRouter.charge(paymentProcessorRequest);
+            PaymentProcessorResponse response = cardPaymentProcessor.charge(paymentProcessorRequest);
 
             log.info("Vault charge registered, token={}****", token.substring(0, 4));
 

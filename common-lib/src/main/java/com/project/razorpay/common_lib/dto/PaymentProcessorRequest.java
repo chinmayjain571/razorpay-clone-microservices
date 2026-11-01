@@ -1,6 +1,4 @@
-package com.project.razorpay.payment_service.processor.dto;
-
-
+package com.project.razorpay.common_lib.dto;
 
 import com.project.razorpay.common_lib.entity.Money;
 import com.project.razorpay.common_lib.enums.PaymentMethod;
@@ -27,4 +25,6 @@ public record PaymentProcessorRequest(
         return new PaymentProcessorRequest(UUID.randomUUID(), paymentId, method, amount,
                 null, null, details);
     }
+
+
 }

@@ -1,4 +1,4 @@
-package com.project.razorpay.payment_service.processor.dto;
+package com.project.razorpay.common_lib.dto;
 
 public sealed interface PaymentProcessorResponse permits
         PaymentProcessorResponse.Pending,
@@ -6,6 +6,8 @@ public sealed interface PaymentProcessorResponse permits
         PaymentProcessorResponse.Failure {
 
     record Pending(String processorReference) implements PaymentProcessorResponse {}
+
     record Success(String processorReference, String bankReference) implements PaymentProcessorResponse{}
+
     record Failure(String errorCode, String errorDescription) implements PaymentProcessorResponse{}
 }

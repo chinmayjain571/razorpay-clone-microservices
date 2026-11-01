@@ -1,7 +1,7 @@
 package com.project.razorpay.vault_service.service;
 
+import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.entity.Money;
-import com.project.razorpay.payment_service.processor.dto.PaymentProcessorResponse;
 import com.project.razorpay.vault_service.dto.request.TokenizeRequest;
 import com.project.razorpay.vault_service.dto.response.TokenizeResponse;
 

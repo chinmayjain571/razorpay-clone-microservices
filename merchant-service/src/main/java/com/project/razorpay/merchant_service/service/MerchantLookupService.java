@@ -1,4 +1,4 @@
-package com.project.razorpay.merchant_service.api;
+package com.project.razorpay.merchant_service.service;
 
 
 import com.project.razorpay.common_lib.dto.SettlementBankDetails;
@@ -13,5 +13,5 @@ public interface MerchantLookupService {
 
     List<UUID> listActiveMerchantIds();
 
-    SettlementBankDetails getSettlementBankDetailsForUpdate(UUID merchantId);
+    SettlementBankDetails getSettlementBankDetails(UUID merchantId);
 }
