@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.util.List;
 import java.util.UUID;
 
-@FeignClient(name = "payment-service", path = "/internal/payments", url = "${PAYMENT_SERVICE_URI:}")
+@FeignClient(name = "payment-service", path = "/internal/payments")
 public interface PaymentServiceClient {
 
     @GetMapping("/unsettled-captured")

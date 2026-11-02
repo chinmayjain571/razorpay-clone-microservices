@@ -2,7 +2,7 @@ package com.project.razorpay.merchant_service.service.impl;
 
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.common_lib.util.RandomizerUtil;
-import com.project.razorpay.merchant_service.cache.ApiKeyCache;
+import com.project.razorpay.common_lib.cache.ApiKeyCache;
 import com.project.razorpay.merchant_service.dto.request.CreateApiKeyRequest;
 import com.project.razorpay.merchant_service.dto.response.ApiKeyCreateResponse;
 import com.project.razorpay.merchant_service.dto.response.ApiKeyResponse;

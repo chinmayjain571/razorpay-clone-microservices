@@ -1,6 +1,6 @@
 package com.project.razorpay.merchant_service.mapper;
 
-import com.project.razorpay.merchant_service.cache.ApiKeyCacheEntry;
+import com.project.razorpay.common_lib.cache.ApiKeyCacheEntry;
 import com.project.razorpay.merchant_service.dto.response.ApiKeyResponse;
 import com.project.razorpay.merchant_service.entity.ApiKey;
 import org.mapstruct.Mapper;
