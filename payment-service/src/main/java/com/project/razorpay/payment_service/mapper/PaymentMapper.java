@@ -12,8 +12,6 @@ import java.util.List;
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING)
 public interface PaymentMapper {
 
-    PaymentMapper INSTANCE = Mappers.getMapper(PaymentMapper.class);
-
     @Mapping(target = "orderId", source = "order.id")
     PaymentResponse toResponse(Payment payment);
 

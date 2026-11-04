@@ -34,19 +34,18 @@ public class SettlementTransactionExecutor {
     private static final double FEE_RATE = 0.02;
     private static final double GST_RATE = 0.18;
 
-    private final PaymentServiceClient paymentLookupService;
-    private final MerchantServiceClient merchantServiceClient;
     private final SettlementRepository settlementRepository;
     private final SettlementPaymentRepository settlementPaymentRepository;
     private final BankTransferProcessor bankTransferProcessor;
     private final SettlementTransitionService settlementTransitionService;
     private final OutboxEventPublisher outboxEventPublisher;
+    private final SettlementIntegrationGateway settlementIntegrationGateway;
 
     @Transactional
     public void processForMerchant(UUID merchantId, LocalDate settlementDate) {
         // Get this merchant's CAPTURED payments that are not settled yet.
         // The database lock prevents another settlement run from selecting them at the same time.
-        List<PaymentSettlementView> capturedPayments = paymentLookupService.findUnsettledCapturedPayments(merchantId);
+        List<PaymentSettlementView> capturedPayments = settlementIntegrationGateway.findUnsettledCapturedPayments(merchantId);
         if (capturedPayments.isEmpty()) return;
 
         // A payment remains CAPTURED while its settlement is being processed, so check the
@@ -112,7 +111,7 @@ public class SettlementTransactionExecutor {
             settlementPaymentRepository.saveAll(links);
 
             SettlementBankDetails settlementBankDetails =
-                    merchantServiceClient.getSettlementBankDetails(merchantId);
+                    settlementIntegrationGateway.getSettlementBankDetails(merchantId);
             BankTransferResult bankTransferResult = bankTransferProcessor.initiate(settlement.getId(), merchantId, netAmount,
                     settlementBankDetails.accountNumber(), settlementBankDetails.ifsc());
 
@@ -153,7 +152,7 @@ public class SettlementTransactionExecutor {
                     .map(SettlementPayment::getId)
                     .map(SettlementPaymentId::getPaymentId)
                     .toList();
-            paymentLookupService.markSettled(paymentIds);
+            settlementIntegrationGateway.markSettled(paymentIds);
 
             settlementTransitionService.apply(
                     settlement,

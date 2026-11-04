@@ -33,7 +33,7 @@ public class UpiPaymentAdapter implements PaymentAdapter {
             );
 
             PaymentProcessorResponse paymentProcessorResponse =
-                    paymentProcessorRouter.charge(paymentProcessorRequest);
+                    paymentProcessorRouter.charge(paymentProcessorRequest).join();
 
             return switch (paymentProcessorResponse) {
                 case PaymentProcessorResponse.Failure failure ->

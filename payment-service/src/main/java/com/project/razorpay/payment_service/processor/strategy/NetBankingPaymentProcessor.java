@@ -4,12 +4,16 @@ import com.project.razorpay.common_lib.dto.PaymentProcessorRequest;
 import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.util.RandomizerUtil;
 import com.project.razorpay.payment_service.processor.PaymentProcessor;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import org.springframework.stereotype.Component;
+
+import java.util.concurrent.CompletableFuture;
 
 @Component
 public class NetBankingPaymentProcessor implements PaymentProcessor {
     @Override
-    public PaymentProcessorResponse charge(PaymentProcessorRequest request) {
+    @Bulkhead(name = "payment-net-banking-processor", type = Bulkhead.Type.THREADPOOL)
+    public CompletableFuture<PaymentProcessorResponse> charge(PaymentProcessorRequest request) {
 
         final String BANK_CODE_FAIL = "BANK_CODE_FAIL";
 
@@ -19,8 +23,11 @@ public class NetBankingPaymentProcessor implements PaymentProcessor {
 
         // simulation
         if (BANK_CODE_FAIL.equals(bankCode)) {
-            return new PaymentProcessorResponse.Failure("BANK_REJECTED",
-                    "Bank rejected the transaction registration"
+            return CompletableFuture.completedFuture(
+                    new PaymentProcessorResponse.Failure(
+                            "BANK_REJECTED",
+                            "Bank rejected the transaction registration"
+                    )
             );
         }
 
@@ -28,6 +35,6 @@ public class NetBankingPaymentProcessor implements PaymentProcessor {
 
         //String redirectRef = "http://REDIRECT_BANK.com/"+processorRef;
 
-        return new PaymentProcessorResponse.Pending(processorRef);
+        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef));
     }
 }

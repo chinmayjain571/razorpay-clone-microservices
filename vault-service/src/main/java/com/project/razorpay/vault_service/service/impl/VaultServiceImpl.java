@@ -91,7 +91,7 @@ public class VaultServiceImpl implements VaultService {
             PaymentProcessorRequest paymentProcessorRequest = PaymentProcessorRequest
                     .card(paymentId, pan, expiry, amount, methodDetails);
 
-            PaymentProcessorResponse response = cardPaymentProcessor.charge(paymentProcessorRequest);
+            PaymentProcessorResponse response = cardPaymentProcessor.charge(paymentProcessorRequest).join();
 
             log.info("Vault charge registered, token={}****", token.substring(0, 4));
 

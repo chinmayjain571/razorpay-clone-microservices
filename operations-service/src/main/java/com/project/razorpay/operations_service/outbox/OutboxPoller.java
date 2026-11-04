@@ -6,6 +6,7 @@ import com.project.razorpay.operations_service.entity.OutboxEvent;
 import com.project.razorpay.operations_service.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,6 +31,7 @@ public class OutboxPoller {
     private final Set<UUID> inFlightEvents = ConcurrentHashMap.newKeySet();
 
     @Scheduled(fixedDelayString = "${app.outbox.poll-interval-ms:5000}")
+    @SchedulerLock(name = "operations-service-outbox-poller", lockAtMostFor = "1m", lockAtLeastFor = "1s")
     public void poll() {
 
         List<OutboxEvent> pendingEvents = outboxEventRepository
