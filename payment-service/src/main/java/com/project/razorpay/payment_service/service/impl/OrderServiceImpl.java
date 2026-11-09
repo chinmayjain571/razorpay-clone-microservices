@@ -3,11 +3,14 @@ package com.project.razorpay.payment_service.service.impl;
 import com.project.razorpay.common_lib.dto.FindOrCreateCustomerRequest;
 import com.project.razorpay.common_lib.enums.EventAggregateType;
 import com.project.razorpay.common_lib.enums.OrderStatus;
+import com.project.razorpay.common_lib.enums.PaymentStatus;
+import com.project.razorpay.common_lib.enums.RefundReason;
 import com.project.razorpay.common_lib.exception.BusinessRuleViolationException;
 import com.project.razorpay.common_lib.exception.DuplicateResourceException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.client.CustomerServiceClient;
 import com.project.razorpay.payment_service.dto.request.CreateOrderRequest;
+import com.project.razorpay.payment_service.dto.request.RefundRequest;
 import com.project.razorpay.payment_service.dto.response.OrderResponse;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;
 import com.project.razorpay.payment_service.entity.OrderRecord;
@@ -17,6 +20,7 @@ import com.project.razorpay.payment_service.mapper.PaymentMapper;
 import com.project.razorpay.payment_service.outbox.OutboxEventPublisher;
 import com.project.razorpay.payment_service.repository.OrderRepository;
 import com.project.razorpay.payment_service.repository.PaymentRepository;
+import com.project.razorpay.payment_service.refund.RefundTransactionExecutor;
 import com.project.razorpay.payment_service.service.OrderService;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
@@ -27,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +47,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderMapper  orderMapper;
     private final CustomerServiceClient customerServiceClient;
     private final OutboxEventPublisher eventPublisher;
+    private final RefundTransactionExecutor refundTransactionExecutor;
 
     @Value("${payment.order.default-order-expiry-minutes:30}")
     private int defaultOrderExpiryMinutes;
@@ -102,12 +108,29 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse cancel(UUID merchantId, UUID orderId) {
-        OrderRecord order = orderRepository.findByIdAndMerchantId(orderId, merchantId)
+        OrderRecord order = orderRepository.findByIdAndMerchantIdForUpdate(orderId, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
 
-        if(order.getOrderStatus() == OrderStatus.CANCELLED || order.getOrderStatus() == OrderStatus.PAID) {
-            throw new BusinessRuleViolationException("ORDER_CANNOT_CANCEL",
-                    "Cannot cancel order with status: "+order.getOrderStatus().name());
+        if (order.getOrderStatus() == OrderStatus.CANCELLED) {
+            return orderMapper.toResponse(order);
+        }
+
+        List<Payment> payments = paymentRepository.findAllByOrder_IdAndMerchantId(orderId, merchantId).stream()
+                .sorted(Comparator.comparing(payment -> payment.getId().toString()))
+                .toList();
+        if (payments.stream().anyMatch(payment -> isPaymentInProgress(payment.getStatus()))) {
+            throw new BusinessRuleViolationException("ORDER_PAYMENT_IN_PROGRESS",
+                    "Wait for the active payment attempt to complete before cancelling this order");
+        }
+
+        for (Payment payment : payments) {
+            if (payment.getStatus() == PaymentStatus.CAPTURED || payment.getStatus() == PaymentStatus.SETTLED) {
+                // Join this transaction so cancellation and the pending refund commit together.
+                // The refund scheduler submits the bank request only after this transaction commits.
+                refundTransactionExecutor.createRefund(merchantId, payment.getId(),
+                        new RefundRequest(RefundReason.ORDER_CANCELLED, Map.of()),
+                        "order-cancel:" + payment.getId());
+            }
         }
 
         order.setOrderStatus(OrderStatus.CANCELLED);
@@ -123,6 +146,13 @@ public class OrderServiceImpl implements OrderService {
         );
 
         return orderMapper.toResponse(order);
+    }
+
+    private boolean isPaymentInProgress(PaymentStatus status) {
+        return status == PaymentStatus.CREATED
+                || status == PaymentStatus.AUTHORIZING
+                || status == PaymentStatus.AUTHORIZED
+                || status == PaymentStatus.CAPTURING;
     }
 
     @Override

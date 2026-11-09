@@ -2,6 +2,7 @@ package com.project.razorpay.payment_service.service.impl;
 
 import com.project.razorpay.common_lib.dto.PaymentSettlementView;
 import com.project.razorpay.common_lib.enums.PaymentStatus;
+import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.service.PaymentLookupService;
 import com.project.razorpay.payment_service.entity.Payment;
 import com.project.razorpay.payment_service.repository.PaymentRepository;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,7 +33,7 @@ public class PaymentLookupServiceImpl  implements PaymentLookupService {
                 .map(p -> new PaymentSettlementView(
                         p.getId(),
                         p.getAmount().getAmountUnits(),
-                        0, // TODO: replace with actual refund values from RefundRepository
+                        0, // Full refunds and active refund reservations are excluded by the query.
                         p.getAmount().getCurrency()))
                 .toList();
     }
@@ -40,10 +42,21 @@ public class PaymentLookupServiceImpl  implements PaymentLookupService {
     @Transactional
     public void markSettled(List<UUID> paymentList) {
         LocalDateTime now = LocalDateTime.now();
-        List<Payment> payments = paymentRepository.findAllById(paymentList);
+        List<Payment> payments = paymentList.stream()
+                .distinct()
+                .sorted(Comparator.comparing(UUID::toString))
+                .map(id -> paymentRepository.findByIdForUpdate(id)
+                        .orElseThrow(() -> new ResourceNotFoundException("Payment", id)))
+                .toList();
         for (Payment payment : payments) {
-            payment.setStatus(PaymentStatus.SETTLED);
-            payment.setSettledAt(now);
+            // A refund can complete while a bank settlement callback is in flight.
+            // Record that payout without erasing the customer's refund status.
+            if (payment.getStatus() == PaymentStatus.CAPTURED) {
+                payment.setStatus(PaymentStatus.SETTLED);
+            }
+            if (payment.getSettledAt() == null) {
+                payment.setSettledAt(now);
+            }
         }
         paymentRepository.saveAll(payments);
     }

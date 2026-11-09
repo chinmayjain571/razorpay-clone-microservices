@@ -121,9 +121,11 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public void resolveAuthorization(UUID paymentId, boolean approve,
                                      String bankRef, String errorCode, String errorDescription) {
-//      Payment payment = paymentRepository.findById(paymentId)
-//                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
-
+        // Match order cancellation/refund creation: acquire Order before Payment.
+        UUID orderId = paymentRepository.findOrderIdById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 

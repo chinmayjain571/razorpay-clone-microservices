@@ -19,4 +19,8 @@ public interface OrderRepository extends JpaRepository<OrderRecord, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from OrderRecord o where o.id = :uuid and o.merchantId = :merchantId")
     Optional<OrderRecord> findByIdAndMerchantIdForUpdate(UUID uuid, UUID merchantId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from OrderRecord o where o.id = :orderId")
+    Optional<OrderRecord> findByIdForUpdate(UUID orderId);
 }

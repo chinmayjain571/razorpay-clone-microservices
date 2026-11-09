@@ -44,7 +44,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         Merchant merchant = merchantMapper.toEntityFromSignUpRequest(request);
-        merchant.setStatus(MerchantStatus.PENDING_KYC);
+        //merchant.setStatus(MerchantStatus.PENDING_KYC);
 
         merchant = merchantRepository.save(merchant);
 

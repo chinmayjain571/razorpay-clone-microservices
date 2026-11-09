@@ -8,8 +8,6 @@ import com.project.razorpay.common_lib.enums.SettlementActor;
 import com.project.razorpay.common_lib.enums.SettlementEvent;
 import com.project.razorpay.common_lib.enums.SettlementStatus;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
-import com.project.razorpay.operations_service.client.MerchantServiceClient;
-import com.project.razorpay.operations_service.client.PaymentServiceClient;
 import com.project.razorpay.operations_service.dto.BankTransferResult;
 import com.project.razorpay.operations_service.entity.Settlement;
 import com.project.razorpay.operations_service.entity.SettlementPayment;
@@ -40,11 +38,13 @@ public class SettlementTransactionExecutor {
     private final SettlementTransitionService settlementTransitionService;
     private final OutboxEventPublisher outboxEventPublisher;
     private final SettlementIntegrationGateway settlementIntegrationGateway;
+    private final RefundSettlementAdjustmentService refundSettlementAdjustmentService;
 
     @Transactional
     public void processForMerchant(UUID merchantId, LocalDate settlementDate) {
         // Get this merchant's CAPTURED payments that are not settled yet.
-        // The database lock prevents another settlement run from selecting them at the same time.
+        // Payment-service locks protect its selection transaction. SettlementPayment links below
+        // reserve these IDs locally; the refund journal covers refunds after this snapshot.
         List<PaymentSettlementView> capturedPayments = settlementIntegrationGateway.findUnsettledCapturedPayments(merchantId);
         if (capturedPayments.isEmpty()) return;
 
@@ -92,6 +92,9 @@ public class SettlementTransactionExecutor {
                 .build();
 
         settlementRepository.save(settlement);
+        Money reservedRefunds = refundSettlementAdjustmentService.reserveForSettlement(settlement, netAmount);
+        settlement.setRefundAmount(reservedRefunds);
+        settlement.setNetAmount(netAmount.subtract(reservedRefunds));
 
         try {
             settlement.setTransferInitiatedAt(LocalDateTime.now());
@@ -110,9 +113,17 @@ public class SettlementTransactionExecutor {
             }
             settlementPaymentRepository.saveAll(links);
 
+            if (settlement.getNetAmount().getAmountUnits() == 0) {
+                // The entire payable amount recovered earlier refunds. No zero-value bank transfer.
+                settlement.setBankReference("REFUND_OFFSET_" + settlement.getId());
+                settlementTransitionService.apply(settlement, SettlementEvent.ACCEPT, SettlementActor.SYSTEM);
+                resolveTransfer(settlement.getId(), null, null);
+                return;
+            }
+
             SettlementBankDetails settlementBankDetails =
                     settlementIntegrationGateway.getSettlementBankDetails(merchantId);
-            BankTransferResult bankTransferResult = bankTransferProcessor.initiate(settlement.getId(), merchantId, netAmount,
+            BankTransferResult bankTransferResult = bankTransferProcessor.initiate(settlement.getId(), merchantId, settlement.getNetAmount(),
                     settlementBankDetails.accountNumber(), settlementBankDetails.ifsc());
 
             settlement.setBankReference(bankTransferResult.registrationRef());
@@ -141,7 +152,7 @@ public class SettlementTransactionExecutor {
         }
 
         if (errorCode == null) {
-            settlement.setStatus(SettlementStatus.PROCESSED);
+            settlementTransitionService.apply(settlement, SettlementEvent.COMPLETE, SettlementActor.BANK);
             settlement.setProcessedAt(LocalDateTime.now());
             settlementRepository.save(settlement);// success
 
@@ -153,12 +164,6 @@ public class SettlementTransactionExecutor {
                     .map(SettlementPaymentId::getPaymentId)
                     .toList();
             settlementIntegrationGateway.markSettled(paymentIds);
-
-            settlementTransitionService.apply(
-                    settlement,
-                    SettlementEvent.COMPLETE,
-                    SettlementActor.BANK
-            );
 
             log.info("Settlement processed successfully, settlementId: {}", settlement.getId());
             outboxEventPublisher.publish(EventAggregateType.SETTLEMENT, settlementId,

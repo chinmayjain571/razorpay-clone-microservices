@@ -91,7 +91,12 @@ public class PaymentAuthorizationRecorder {
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 
         switch (result) {
-            case PaymentResult.Pending pending -> payment.setProcessorReference(pending.registrationRef());
+            case PaymentResult.Pending pending -> {
+                payment.setProcessorReference(pending.registrationRef());
+                if (payment.getBankReference() == null || payment.getBankReference().isBlank()) {
+                    payment.setBankReference(pending.bankReference());
+                }
+            }
             case PaymentResult.Failure failure -> {
                 paymentTransitionService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
                 payment.setErrorCode(failure.errorCode());

@@ -21,7 +21,8 @@ public record PaymentResponse(
         String errorCode,
         String errorDescription,
         LocalDateTime capturedAt,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        String bankReference
 ) {
 
 }

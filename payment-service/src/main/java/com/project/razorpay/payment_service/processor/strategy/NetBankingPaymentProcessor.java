@@ -32,9 +32,8 @@ public class NetBankingPaymentProcessor implements PaymentProcessor {
         }
 
         String processorRef = "NBK_PROCESSOR_"+ RandomizerUtil.randomBase64(16);
+        String bankRef = "BANK_REF_" + RandomizerUtil.randomBase64(16);
 
-        //String redirectRef = "http://REDIRECT_BANK.com/"+processorRef;
-
-        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef));
+        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef, bankRef));
     }
 }

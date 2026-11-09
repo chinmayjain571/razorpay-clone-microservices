@@ -39,7 +39,7 @@ public class UpiPaymentAdapter implements PaymentAdapter {
                 case PaymentProcessorResponse.Failure failure ->
                         new PaymentResult.Failure(failure.errorCode(), failure.errorDescription());
                 case PaymentProcessorResponse.Pending pending ->
-                        new PaymentResult.Pending(pending.processorReference());
+                        new PaymentResult.Pending(pending.processorReference(), pending.bankReference());
                 case PaymentProcessorResponse.Success success ->
                         new PaymentResult.Success(success.bankReference());
             };

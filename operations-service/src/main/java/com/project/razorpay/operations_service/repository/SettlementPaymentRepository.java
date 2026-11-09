@@ -17,13 +17,13 @@ import java.util.UUID;
 public interface SettlementPaymentRepository extends JpaRepository<SettlementPayment, SettlementPaymentId> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select sp from SettlementPayment sp join fetch sp.payment where sp.settlement.id = :settlementId")
+    @Query("select sp from SettlementPayment sp where sp.settlement.id = :settlementId")
     List<SettlementPayment> findAllWithPaymentBySettlementId(@Param("settlementId") UUID settlementId);
 
     @Query("""
-            select distinct sp.payment.id
+            select distinct sp.id.paymentId
             from SettlementPayment sp
-            where sp.payment.id in :paymentIds
+            where sp.id.paymentId in :paymentIds
               and sp.settlement.status <> :failedStatus
             """)
     Set<UUID> findPaymentIdsLinkedToNonFailedSettlement(

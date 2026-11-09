@@ -24,8 +24,8 @@ public class SettlementEngine {
     private final MerchantServiceClient merchantServiceClient;
     private final SettlementTransactionExecutor settlementTransactionExecutor;
 
-    //@Scheduled(fixedDelay = 10000) for testing
-    @Scheduled(cron = "0 0 23 * * *")
+    @Scheduled(fixedDelay = 10000) // for testing
+    //@Scheduled(cron = "0 0 23 * * *")
     @SchedulerLock(name = "operations-service-settlement-engine", lockAtMostFor = "2h", lockAtLeastFor = "1m")
     public void runScheduled() {
         log.info("Nightly settlement running..");

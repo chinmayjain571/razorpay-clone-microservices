@@ -32,7 +32,8 @@ public class CardPaymentAdapter implements PaymentAdapter {
         return switch (response) {
             case PaymentProcessorResponse.Success success -> new PaymentResult.Success(success.bankReference());
             case PaymentProcessorResponse.Failure failure -> new PaymentResult.Failure(failure.errorCode(), failure.errorDescription());
-            case PaymentProcessorResponse.Pending pending -> new PaymentResult.Pending(pending.processorReference());
+            case PaymentProcessorResponse.Pending pending ->
+                    new PaymentResult.Pending(pending.processorReference(), pending.bankReference());
         };
     }
 
