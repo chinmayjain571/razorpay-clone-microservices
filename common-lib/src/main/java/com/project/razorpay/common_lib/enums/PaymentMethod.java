@@ -4,5 +4,4 @@ public enum PaymentMethod {
     CARD,
     NETBANKING,
     UPI,
-    WALLET,
 }

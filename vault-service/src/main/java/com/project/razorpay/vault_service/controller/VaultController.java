@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import static com.project.razorpay.common_lib.web.MerchantRequestGuard.withMerchantId;
+
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/v1/vault")
@@ -23,7 +25,7 @@ public class VaultController {
 
     @PostMapping("/tokenize")
     public ResponseEntity<TokenizeResponse> tokenize(@Valid @RequestBody TokenizeRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(vaultService.tokenize(request, merchantContext.getMerchantId()));
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.status(HttpStatus.CREATED)
+                .body(vaultService.tokenize(request, merchantId)));
     }
 }

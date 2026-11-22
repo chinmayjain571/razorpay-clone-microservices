@@ -8,15 +8,21 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
+import org.springframework.http.server.RequestPath;
+import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.util.ContentCachingResponseWrapper;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +39,27 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     private final MerchantContext merchantContext;
     private final IdempotencyStore idempotencyStore;
     private final HandlerExceptionResolver handlerExceptionResolver;
+    private List<PathPattern> excludedPaths = List.of();
+
+    @Value("${app.idempotency.excluded-paths:}")
+    void configureExcludedPaths(String patterns) {
+        // Compile comma-separated route patterns once at startup.
+        excludedPaths = Arrays.stream(StringUtils.commaDelimitedListToStringArray(patterns))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .map(PathPatternParser.defaultInstance::parse)
+                .toList();
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        if (excludedPaths.isEmpty()) {
+            return false;
+        }
+        // Bypass Redis lookup and response caching for routes that issue short-lived credentials.
+        var path = RequestPath.parse(request.getRequestURI(), request.getContextPath()).pathWithinApplication();
+        return excludedPaths.stream().anyMatch(pattern -> pattern.matches(path));
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {

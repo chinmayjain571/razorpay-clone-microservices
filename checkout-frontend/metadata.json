@@ -1,0 +1,6 @@
+{
+  "name": "Demo Store Checkout",
+  "description": "Frontend-only Indian payment checkout UI supporting UPI QR demo, Net Banking bank selection, and read-only card checkout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

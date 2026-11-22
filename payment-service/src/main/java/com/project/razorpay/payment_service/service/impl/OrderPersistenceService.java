@@ -8,6 +8,7 @@ import com.project.razorpay.payment_service.entity.OrderRecord;
 import com.project.razorpay.payment_service.mapper.OrderMapper;
 import com.project.razorpay.payment_service.outbox.OutboxEventPublisher;
 import com.project.razorpay.payment_service.repository.OrderRepository;
+import com.project.razorpay.payment_service.service.CheckoutCodeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ public class OrderPersistenceService {
     private final OrderRepository orderRepository;
     private final OutboxEventPublisher eventPublisher;
     private final OrderMapper orderMapper;
+    private final CheckoutCodeService checkoutCodeService;
 
     @Transactional
     public OrderResponse persist(UUID merchantId, CreateOrderRequest request, UUID customerId,
@@ -49,6 +51,7 @@ public class OrderPersistenceService {
                 )
         );
 
-        return orderMapper.toResponse(order);
+        var checkout = checkoutCodeService.issue(order);
+        return orderMapper.toResponse(order, checkout.checkoutCode(), checkout.expiresAt());
     }
 }

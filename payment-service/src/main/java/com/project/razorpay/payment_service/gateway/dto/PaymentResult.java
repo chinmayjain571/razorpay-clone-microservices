@@ -5,7 +5,11 @@ public sealed interface PaymentResult permits
         PaymentResult.Failure,
         PaymentResult.Success {
 
-    record Pending(String registrationRef, String bankReference) implements PaymentResult {
+    record Pending(String registrationRef, String bankReference, String redirectUrl) implements PaymentResult {
+        public Pending(String registrationRef, String bankReference) {
+            this(registrationRef, bankReference, null);
+        }
+
         public Pending(String registrationRef) {
             this(registrationRef, null);
         }

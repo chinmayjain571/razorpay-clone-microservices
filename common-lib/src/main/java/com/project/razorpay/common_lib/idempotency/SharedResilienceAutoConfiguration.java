@@ -2,6 +2,7 @@ package com.project.razorpay.common_lib.idempotency;
 
 import com.project.razorpay.common_lib.cache.ApiKeyCache;
 import com.project.razorpay.common_lib.cache.RedisApiKeyCache;
+import com.project.razorpay.common_lib.checkout.CheckoutCodeStore;
 import com.project.razorpay.common_lib.context.MerchantContext;
 import com.project.razorpay.common_lib.ratelimit.*;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -24,6 +25,11 @@ public class SharedResilienceAutoConfiguration {
     @Bean
     public ApiKeyCache apiKeyCache(StringRedisTemplate stringRedisTemplate, ObjectMapper objectMapper) {
         return new RedisApiKeyCache(stringRedisTemplate, objectMapper);
+    }
+
+    @Bean
+    public CheckoutCodeStore checkoutCodeStore(StringRedisTemplate stringRedisTemplate, ObjectMapper objectMapper) {
+        return new CheckoutCodeStore(stringRedisTemplate, objectMapper);
     }
 
     @Bean

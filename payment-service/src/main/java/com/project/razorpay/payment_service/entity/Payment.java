@@ -61,6 +61,9 @@ public class Payment extends BaseEntity {
     @Column(length = 100)
     private String processorReference;
 
+    @Column(name = "redirect_url", columnDefinition = "text")
+    private String redirectUrl;
+
     @Column(length = 100)
     private String errorCode;
 

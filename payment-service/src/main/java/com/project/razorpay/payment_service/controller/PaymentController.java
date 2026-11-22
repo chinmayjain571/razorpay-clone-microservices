@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import static com.project.razorpay.common_lib.web.MerchantRequestGuard.withMerchantId;
+
 @RestController
 @RequestMapping("/v1/payments")
 @RequiredArgsConstructor
@@ -25,12 +27,13 @@ public class PaymentController {
             @Valid @RequestBody PaymentInitRequest request,
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(paymentService.initiate(merchantContext.getMerchantId(), request, idempotencyKey));
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.status(HttpStatus.CREATED)
+                .body(paymentService.initiate(merchantId, request, idempotencyKey)));
     }
 
     @PostMapping("/{paymentId}/capture")
     public ResponseEntity<PaymentResponse> capture(@PathVariable UUID paymentId) {
-        return ResponseEntity.ok(paymentService.capture(merchantContext.getMerchantId(), paymentId));
+        return withMerchantId(merchantContext,
+                merchantId -> ResponseEntity.ok(paymentService.capture(merchantId, paymentId)));
     }
 }

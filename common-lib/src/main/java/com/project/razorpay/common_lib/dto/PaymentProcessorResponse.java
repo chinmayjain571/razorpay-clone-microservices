@@ -1,5 +1,6 @@
 package com.project.razorpay.common_lib.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
@@ -14,7 +15,15 @@ public sealed interface PaymentProcessorResponse permits
         PaymentProcessorResponse.Success,
         PaymentProcessorResponse.Failure {
 
-    record Pending(String processorReference, String bankReference) implements PaymentProcessorResponse {
+    record Pending(
+            String processorReference,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String bankReference,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String redirectUrl
+    ) implements PaymentProcessorResponse {
+        public Pending(String processorReference, String bankReference) {
+            this(processorReference, bankReference, null);
+        }
+
         public Pending(String processorReference) {
             this(processorReference, null);
         }

@@ -6,9 +6,15 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 
+import java.time.Instant;
+
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING)
 public interface OrderMapper {
 
-    @Mapping(target = "status", source = "orderStatus")
-    OrderResponse toResponse(OrderRecord orderRecord);
+    default OrderResponse toResponse(OrderRecord orderRecord) {
+        return toResponse(orderRecord, null, null);
+    }
+
+    @Mapping(target = "status", source = "orderRecord.orderStatus")
+    OrderResponse toResponse(OrderRecord orderRecord, String checkoutCode, Instant checkoutCodeExpiresAt);
 }

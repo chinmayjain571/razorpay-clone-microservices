@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import static com.project.razorpay.common_lib.web.MerchantRequestGuard.withMerchantId;
+
 @RestController
 @RequestMapping("/v1/payments/{paymentId}/refunds")
 @RequiredArgsConstructor
@@ -27,20 +29,21 @@ public class RefundController {
     public ResponseEntity<RefundResponse> create(@PathVariable UUID paymentId,
                                                  @Valid @RequestBody RefundRequest request,
                                                  @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
-        return ResponseEntity.accepted().body(refundService.requestRefund(
-                merchantContext.getMerchantId(), paymentId, request, idempotencyKey));
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.accepted()
+                .body(refundService.requestRefund(merchantId, paymentId, request, idempotencyKey)));
     }
 
     @GetMapping("/{refundId}")
     public ResponseEntity<RefundResponse> getById(@PathVariable UUID paymentId, @PathVariable UUID refundId) {
-        return ResponseEntity.ok(refundService.getById(merchantContext.getMerchantId(), paymentId, refundId));
+        return withMerchantId(merchantContext,
+                merchantId -> ResponseEntity.ok(refundService.getById(merchantId, paymentId, refundId)));
     }
 
     @GetMapping
     public ResponseEntity<Page<RefundResponse>> list(@PathVariable UUID paymentId,
                                                      @RequestParam(defaultValue = "0") @Min(0) int page,
                                                      @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(refundService.listByPayment(merchantContext.getMerchantId(), paymentId,
-                PageRequest.of(page, size, Sort.by("createdAt", "id").descending())));
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.ok(refundService.listByPayment(
+                merchantId, paymentId, PageRequest.of(page, size, Sort.by("createdAt", "id").descending()))));
     }
 }

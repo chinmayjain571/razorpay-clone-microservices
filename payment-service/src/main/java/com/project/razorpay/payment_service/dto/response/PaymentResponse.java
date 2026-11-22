@@ -22,7 +22,8 @@ public record PaymentResponse(
         String errorDescription,
         LocalDateTime capturedAt,
         LocalDateTime createdAt,
-        String bankReference
+        String bankReference,
+        String redirectUrl
 ) {
 
 }

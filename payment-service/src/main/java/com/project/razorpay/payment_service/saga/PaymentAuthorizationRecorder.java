@@ -93,6 +93,8 @@ public class PaymentAuthorizationRecorder {
         switch (result) {
             case PaymentResult.Pending pending -> {
                 payment.setProcessorReference(pending.registrationRef());
+                // Save the bank link so an idempotent retry can return it for this attempt.
+                payment.setRedirectUrl(pending.redirectUrl());
                 if (payment.getBankReference() == null || payment.getBankReference().isBlank()) {
                     payment.setBankReference(pending.bankReference());
                 }
