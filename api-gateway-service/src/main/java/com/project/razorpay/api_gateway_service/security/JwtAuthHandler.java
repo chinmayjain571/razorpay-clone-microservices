@@ -1,5 +1,6 @@
 package com.project.razorpay.api_gateway_service.security;
 
+import com.project.razorpay.common_lib.web.MerchantContextFilter;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,7 +22,7 @@ public class JwtAuthHandler {
         }
 
         return Map.of(
-                "X-Merchant-Id", jwtVerifier.extractMerchantId(claims),
+                MerchantContextFilter.MERCHANT_ID_HEADER, jwtVerifier.extractMerchantId(claims),
                 "X-User-Role", jwtVerifier.extractRole(claims)
         );
     }

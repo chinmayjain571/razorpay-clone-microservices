@@ -116,6 +116,15 @@ export function CheckCircleIcon() {
   );
 }
 
+export function EyeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M2.5 12C3.73 7.94 7.5 4.86 12 4.86S20.27 7.94 21.5 12C20.27 16.06 16.5 19.14 12 19.14S3.73 16.06 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
 export function EyeOffIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">

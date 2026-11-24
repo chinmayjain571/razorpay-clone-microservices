@@ -6,6 +6,7 @@ import com.project.razorpay.common_lib.cache.ApiKeyCacheEntry;
 import com.project.razorpay.common_lib.exception.RateLimitException;
 import com.project.razorpay.common_lib.ratelimit.RateLimitResult;
 import com.project.razorpay.common_lib.ratelimit.RateLimiter;
+import com.project.razorpay.common_lib.web.MerchantContextFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -63,9 +64,9 @@ public class ApiKeyAuthHandler {
         response.setHeader("X-RateLimit-Remaining", String.valueOf(rateLimitResult.remaining()));
 
         return Map.of(
-                "X-Merchant-Id", entry.merchantId().toString(),
+                MerchantContextFilter.MERCHANT_ID_HEADER, entry.merchantId().toString(),
                 "X-Environment", entry.environment().name(),
-                "X-Key-Id", entry.keyId()
+                MerchantContextFilter.KEY_ID_HEADER, entry.keyId()
         );
     }
 

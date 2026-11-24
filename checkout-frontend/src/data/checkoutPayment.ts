@@ -1,7 +1,15 @@
 interface PaymentInitRequest {
   orderId: string;
-  method: 'UPI' | 'NETBANKING';
+  method: 'UPI' | 'NETBANKING' | 'CARD';
   methodDetails: Record<string, string>;
+}
+
+export interface CardDetails {
+  pan: string;
+  cvv: string;
+  expiryMonth: number;
+  expiryYear: number;
+  cardHolderName: string;
 }
 
 export interface PaymentAttempt {
@@ -22,18 +30,25 @@ export class CheckoutPaymentError extends Error {
   }
 }
 
-export async function initiatePayment(code: string, attempt: PaymentAttempt): Promise<PaymentResult> {
+async function postCheckout(
+  path: string,
+  code: string,
+  idempotencyKey: string,
+  request: CardDetails | PaymentInitRequest,
+): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch('/v1/payments', {
+    response = await fetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Checkout ${code}`,
-        'X-Idempotency-Key': attempt.idempotencyKey,
+        'X-Idempotency-Key': idempotencyKey,
       },
-      body: JSON.stringify(attempt.request),
+      body: JSON.stringify(request),
       cache: 'no-store',
+      // Keep card details on the tokenization endpoint even if it returns a redirect.
+      redirect: path === '/v1/vault/tokenize' ? 'error' : 'follow',
     });
   } catch {
     throw new CheckoutPaymentError('Checkout could not reach the service. Please try again.', true);
@@ -41,7 +56,33 @@ export async function initiatePayment(code: string, attempt: PaymentAttempt): Pr
   if (response.status === 401 || response.status === 403) {
     throw new CheckoutPaymentError('Checkout authorization failed. Open a fresh link from the store.');
   }
-  if (response.status === 409 || response.status >= 500) {
+  return response;
+}
+
+export async function tokenizeCard(code: string, details: CardDetails, idempotencyKey: string): Promise<string> {
+  const response = await postCheckout('/v1/vault/tokenize', code, idempotencyKey, details);
+  if (response.status === 409 || response.status === 429 || response.status >= 500) {
+    throw new CheckoutPaymentError('Card tokenization could not be confirmed. Try again in a moment.', true);
+  }
+  if (!response.ok) {
+    throw new CheckoutPaymentError('The test card was rejected. Check the card details and try again.');
+  }
+
+  try {
+    const { token } = await response.json();
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new Error('Invalid card token');
+    }
+    return token;
+  } catch {
+    throw new CheckoutPaymentError('Card tokenization could not be confirmed. Try again.', true);
+  }
+}
+
+export async function initiatePayment(code: string, attempt: PaymentAttempt): Promise<PaymentResult> {
+  const response = await postCheckout('/v1/payments', code, attempt.idempotencyKey, attempt.request);
+  const cardRateLimited = response.status === 429 && attempt.request.method === 'CARD';
+  if (response.status === 409 || response.status >= 500 || cardRateLimited) {
     throw new CheckoutPaymentError('The request could not be confirmed. Try again in a moment.', true);
   }
   if (!response.ok) {

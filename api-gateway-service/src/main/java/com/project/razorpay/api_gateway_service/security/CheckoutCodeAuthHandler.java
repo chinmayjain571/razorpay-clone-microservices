@@ -7,15 +7,20 @@ import com.project.razorpay.common_lib.exception.RateLimitException;
 import com.project.razorpay.common_lib.ratelimit.RateLimitResult;
 import com.project.razorpay.common_lib.ratelimit.RateLimiter;
 import com.project.razorpay.common_lib.web.MerchantContextFilter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.ContentCachingResponseWrapper;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
 import tools.jackson.core.JacksonException;
@@ -28,9 +33,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
@@ -42,13 +47,18 @@ public class CheckoutCodeAuthHandler {
     private static final String CHECKOUT_PREFIX = "Checkout ";
     private static final String IDEMPOTENCY_KEY = "X-Idempotency-Key";
     private static final String CHECKOUT_KEY_PREFIX = "checkout:";
+    private static final String TOKENIZATION_KEY_PREFIX = "checkout-tokenize:";
+    private static final String TOKENIZATION_BINDING = CheckoutCodeAuthHandler.class.getName() + ".tokenizationBinding";
+    private static final String CARD_TOKEN_KEY_PREFIX = "checkout:card-token:";
     private static final PathPattern ORDER_PATH = PathPatternParser.defaultInstance.parse("/v1/orders/{orderId}");
     private static final PathPattern PAYMENT_INIT_PATH = PathPatternParser.defaultInstance.parse("/v1/payments");
+    private static final PathPattern TOKENIZATION_PATH = PathPatternParser.defaultInstance.parse("/v1/vault/tokenize");
     private static final int MAX_BODY_BYTES = 16 * 1024;
     private static final String INVALID_CODE_MESSAGE = "Invalid or expired checkout code";
     private final ObjectMapper objectMapper;
     private final CheckoutCodeStore checkoutCodeStore;
     private final RateLimiter rateLimiter;
+    private final StringRedisTemplate redis;
 
     @Value("${app.rate-limit.use-case.checkout-code.requests-per-minute:60}")
     private int requestsPerMinute;
@@ -60,6 +70,7 @@ public class CheckoutCodeAuthHandler {
         response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
 
         String checkoutCode = authHeader.substring(CHECKOUT_PREFIX.length());
+        // Get order id and merchant id from binding
         CheckoutCodeBinding binding = findInRedis(checkoutCode);
 
         // Keep a separate bucket for each checkout without storing the raw code in Redis.
@@ -79,17 +90,22 @@ public class CheckoutCodeAuthHandler {
         request.removeHeader(MerchantContextFilter.KEY_ID_HEADER);
 
         if (PAYMENT_INIT_PATH.matches(path)) {
-            return authenticatePaymentRequest(request, binding, checkoutCode);
+            return authorizePaymentRequest(request, binding, checkoutCode);
         }
 
         if (ORDER_PATH.matches(path)) {
-            return authenticateOrderRequest(path, binding);
+            return authorizeOrderRequest(path, binding);
+        }
+
+        if (TOKENIZATION_PATH.matches(path)) {
+            request.setAttribute(TOKENIZATION_BINDING, binding);
+            return buildCheckoutPostHeaders(request, binding, checkoutCode, TOKENIZATION_KEY_PREFIX);
         }
 
         return Map.of();
     }
 
-    public Map<String, String> authenticatePaymentRequest(
+    public Map<String, String> authorizePaymentRequest(
             HeaderAugmentingRequestWrapper request, CheckoutCodeBinding binding, String checkoutCode
     ) throws IOException {
         byte[] body = request.cacheBody(MAX_BODY_BYTES);
@@ -97,7 +113,6 @@ public class CheckoutCodeAuthHandler {
             throw checkoutError(BAD_REQUEST, "Payment request is too large");
         }
 
-        // Parse the JSON bytes so we can check the order ID and payment method.
         JsonNode payment;
         try {
             // Parse the JSON bytes so we can check the order ID and payment method.
@@ -113,26 +128,102 @@ public class CheckoutCodeAuthHandler {
         }
         verifyOrder(binding, orderId);
 
-        // varify payment method
         String method = payment.path("method").stringValue("");
-        if(!Objects.equals(method, PaymentMethod.UPI.toString()) && !Objects.equals(method, PaymentMethod.NETBANKING.toString())) {
-            throw checkoutError(BAD_REQUEST, "Choose UPI or Net Banking");
+        if (PaymentMethod.CARD.name().equals(method)) {
+            verifyCardTokenBindingInRedis(payment.path("methodDetails"), binding);
+        } else if (!PaymentMethod.UPI.name().equals(method) && !PaymentMethod.NETBANKING.name().equals(method)) {
+            throw checkoutError(BAD_REQUEST, "Choose Card, UPI or Net Banking");
         }
 
+        return buildCheckoutPostHeaders(request, binding, checkoutCode, CHECKOUT_KEY_PREFIX);
+    }
+
+    private static Map<String, String> buildCheckoutPostHeaders(
+            HttpServletRequest request, CheckoutCodeBinding binding, String checkoutCode, String keyPrefix
+    ) {
         String idempotencyKey = request.getHeader(IDEMPOTENCY_KEY);
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw checkoutError(BAD_REQUEST, "An X-Idempotency-Key is required");
         }
 
         return Map.of(
-                "X-Merchant-Id", binding.merchantId().toString(),
-                IDEMPOTENCY_KEY, checkoutPaymentKey(checkoutCode, idempotencyKey)
+                MerchantContextFilter.MERCHANT_ID_HEADER, binding.merchantId().toString(),
+                IDEMPOTENCY_KEY, keyPrefix + sha256(checkoutCode + ":" + idempotencyKey)
         );
     }
 
-    private static String checkoutPaymentKey(String checkoutCode, String browserKey) {
-        // The same browser key can be used by different checkouts.
-        return CHECKOUT_KEY_PREFIX + sha256(checkoutCode + ":" + browserKey);
+    void forwardCheckoutRequest(
+            HttpServletRequest request, HttpServletResponse response, FilterChain chain, String authHeader
+    ) throws ServletException, IOException {
+        var binding = (CheckoutCodeBinding) request.getAttribute(TOKENIZATION_BINDING);
+        if (binding == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+
+        // Bind the token before returning a successful Vault response to Checkout.
+        var vaultResponse = new ContentCachingResponseWrapper(response);
+        chain.doFilter(request, vaultResponse);
+        int status = vaultResponse.getStatus();
+        if (status >= 200 && status < 300) {
+            try {
+                saveCardTokenBindingInRedis(vaultResponse.getContentAsByteArray(), binding, authHeader);
+            } catch (GatewayAuthenticationException e) {
+                vaultResponse.reset();
+                response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+                throw e;
+            }
+        }
+        vaultResponse.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        vaultResponse.copyBodyToResponse();
+    }
+
+    // Stores the hashed card token in redis as key with value merchant id and order id
+    private void saveCardTokenBindingInRedis(byte[] vaultResponse, CheckoutCodeBinding binding, String authHeader) {
+        String token;
+        try {
+            JsonNode result = objectMapper.readTree(vaultResponse);
+            token = result == null ? "" : result.path("token").stringValue("");
+        } catch (JacksonException ex) {
+            throw checkoutError(BAD_GATEWAY, "Vault returned an invalid card token response");
+        }
+        if (token.isBlank()) {
+            throw checkoutError(BAD_GATEWAY, "Vault returned an invalid card token response");
+        }
+
+        try {
+            // The token is usable for this checkout only while its checkout code is valid.
+            var ttl = checkoutCodeStore.remainingTtl(authHeader.substring(CHECKOUT_PREFIX.length()))
+                    .orElseThrow(() -> checkoutError(UNAUTHORIZED, INVALID_CODE_MESSAGE));
+            String key = CARD_TOKEN_KEY_PREFIX + sha256(token);
+            String owner = cardTokenOwner(binding);
+            var values = redis.opsForValue();
+            if (!Boolean.TRUE.equals(values.setIfAbsent(key, owner, ttl)) && !owner.equals(values.get(key))) {
+                throw checkoutError(BAD_GATEWAY, "Vault returned a card token for another checkout");
+            }
+        } catch (DataAccessException ex) {
+            throw checkoutError(SERVICE_UNAVAILABLE, "Card token verification is temporarily unavailable");
+        }
+    }
+
+    private void verifyCardTokenBindingInRedis(JsonNode details, CheckoutCodeBinding binding) {
+        String token = details.path("token").stringValue("");
+        if (!details.isObject() || details.size() != 1 || token.isBlank()) {
+            throw checkoutError(BAD_REQUEST, "A Vault card token is required");
+        }
+
+        try {
+            String owner = redis.opsForValue().get(CARD_TOKEN_KEY_PREFIX + sha256(token));
+            if (!cardTokenOwner(binding).equals(owner)) {
+                throw checkoutError(BAD_REQUEST, "The card token is invalid or expired for this checkout");
+            }
+        } catch (DataAccessException ex) {
+            throw checkoutError(SERVICE_UNAVAILABLE, "Card token verification is temporarily unavailable");
+        }
+    }
+
+    private static String cardTokenOwner(CheckoutCodeBinding binding) {
+        return binding.merchantId() + ":" + binding.orderId();
     }
 
     private static String sha256(String value) {
@@ -144,7 +235,7 @@ public class CheckoutCodeAuthHandler {
         }
     }
 
-    public Map<String, String> authenticateOrderRequest(PathContainer path, CheckoutCodeBinding binding) {
+    public Map<String, String> authorizeOrderRequest(PathContainer path, CheckoutCodeBinding binding) {
         var orderId = ORDER_PATH.matchAndExtract(path).getUriVariables().get("orderId");
         if (orderId == null) {
             throw checkoutError(BAD_REQUEST, "Checkout authentication is not allowed for the endpoint");
@@ -152,7 +243,7 @@ public class CheckoutCodeAuthHandler {
         verifyOrder(binding, orderId);
 
         return Map.of(
-                "X-Merchant-Id", binding.merchantId().toString()
+                MerchantContextFilter.MERCHANT_ID_HEADER, binding.merchantId().toString()
         );
     }
 

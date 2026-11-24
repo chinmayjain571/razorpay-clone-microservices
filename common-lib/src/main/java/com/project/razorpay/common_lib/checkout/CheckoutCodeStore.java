@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 @RequiredArgsConstructor
@@ -55,6 +56,14 @@ public class CheckoutCodeStore {
             throw new DataRetrievalFailureException("Invalid checkout code binding in Redis");
         }
         return Optional.of(binding);
+    }
+
+    public Optional<Duration> remainingTtl(String code) {
+        if (!isValidCode(code)) {
+            return Optional.empty();
+        }
+        Long millis = redis.getExpire(redisKey(code), TimeUnit.MILLISECONDS);
+        return millis != null && millis > 0 ? Optional.of(Duration.ofMillis(millis)) : Optional.empty();
     }
 
     private static boolean isValidCode(String code) {

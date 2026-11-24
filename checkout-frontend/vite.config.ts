@@ -16,6 +16,7 @@ export default defineConfig(() => {
       proxy: {
         '/v1/orders': gatewayUrl,
         '/v1/payments': gatewayUrl,
+        '/v1/vault/tokenize': gatewayUrl,
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

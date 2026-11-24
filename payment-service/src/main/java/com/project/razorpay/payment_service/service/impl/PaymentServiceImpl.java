@@ -4,7 +4,6 @@ import com.project.razorpay.common_lib.enums.EventAggregateType;
 import com.project.razorpay.common_lib.enums.OrderStatus;
 import com.project.razorpay.common_lib.enums.PaymentEvent;
 import com.project.razorpay.common_lib.enums.PaymentStatus;
-import com.project.razorpay.common_lib.exception.BusinessRuleViolationException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.dto.request.PaymentInitRequest;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;

@@ -94,6 +94,14 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
 
+        if (scheme == AuthScheme.CHECKOUT) {
+            try {
+                checkoutCodeAuthHandler.forwardCheckoutRequest(wrapped, response, filterChain, authHeader);
+            } catch (GatewayAuthenticationException e) {
+                reject(response, e.getStatus(), e.getErrorCode(), e.getMessage());
+            }
+            return;
+        }
         filterChain.doFilter(wrapped, response);
     }
 

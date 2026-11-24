@@ -38,6 +38,8 @@ public class CardPaymentProcessor {
 
         String bankRef = "BANK_REF_" + RandomizerUtil.randomBase64(16);
 
-        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef, bankRef));
+        String redirectUrl = "https://www.icici.bank.in/personal-banking/ways-to-bank/net-banking";
+
+        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef, bankRef, redirectUrl));
     }
 }

@@ -15,6 +15,8 @@ import {
 import {
   CheckoutPaymentError,
   initiatePayment,
+  tokenizeCard,
+  type CardDetails,
   type PaymentAttempt,
 } from './data/checkoutPayment';
 import {
@@ -193,7 +195,24 @@ function Checkout({
     });
   };
 
-  async function submitPayment(buildAttempt: () => PaymentAttempt) {
+  const handleCardSubmit = (details: CardDetails, tokenizationKey: string, clearCardDetails: () => void) => {
+    if (!checkoutCode) {
+      clearCardDetails();
+      setDemoConfirmation({ orderId: order.orderId, selectedMethod: 'card', selectedBank: null });
+      return;
+    }
+
+    void submitPayment(async () => {
+      const token = await tokenizeCard(checkoutCode, details, tokenizationKey);
+      clearCardDetails();
+      return {
+        request: { orderId: order.orderId, method: 'CARD', methodDetails: { token } },
+        idempotencyKey: crypto.randomUUID(),
+      };
+    });
+  };
+
+  async function submitPayment(buildAttempt: () => PaymentAttempt | Promise<PaymentAttempt>) {
     if (!checkoutCode || submitting.current) return;
 
     submitting.current = true;
@@ -202,7 +221,7 @@ function Checkout({
     let attempt: PaymentAttempt | undefined;
 
     try {
-      attempt = buildAttempt();
+      attempt = await buildAttempt();
       const payment = await initiatePayment(checkoutCode, attempt);
       setRetryAttempt(null);
       const success = payment.status === 'CAPTURED' || payment.status === 'SETTLED';
@@ -269,7 +288,7 @@ function Checkout({
                 )}
 
                 {selectedMethod === 'card' && (
-                  <CardPanel />
+                  <CardPanel onPay={handleCardSubmit} />
                 )}
               </fieldset>
 
