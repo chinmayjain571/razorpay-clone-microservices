@@ -3,9 +3,11 @@ package com.project.razorpay.payment_service.controller;
 import com.project.razorpay.common_lib.context.MerchantContext;
 import com.project.razorpay.payment_service.dto.request.PaymentInitRequest;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;
+import com.project.razorpay.payment_service.dto.response.PaymentStatusResponse;
 import com.project.razorpay.payment_service.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +31,13 @@ public class PaymentController {
     ) {
         return withMerchantId(merchantContext, merchantId -> ResponseEntity.status(HttpStatus.CREATED)
                 .body(paymentService.initiate(merchantId, request, idempotencyKey)));
+    }
+
+    @GetMapping("/{paymentId}/status")
+    public ResponseEntity<PaymentStatusResponse> getStatus(@PathVariable UUID paymentId, @RequestParam UUID orderId) {
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(paymentService.getStatus(merchantId, paymentId, orderId)));
     }
 
     @PostMapping("/{paymentId}/capture")

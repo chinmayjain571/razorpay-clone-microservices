@@ -1,6 +1,7 @@
-package com.project.razorpay.api_gateway_service.security;
+package com.project.razorpay.api_gateway_service.auth_handler;
 
 import com.project.razorpay.api_gateway_service.client.ApiKeyLookupClient;
+import com.project.razorpay.api_gateway_service.exception.GatewayAuthenticationException;
 import com.project.razorpay.common_lib.cache.ApiKeyCache;
 import com.project.razorpay.common_lib.cache.ApiKeyCacheEntry;
 import com.project.razorpay.common_lib.exception.RateLimitException;

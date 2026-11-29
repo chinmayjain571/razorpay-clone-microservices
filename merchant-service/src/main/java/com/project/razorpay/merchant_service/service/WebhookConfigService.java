@@ -11,6 +11,7 @@ public interface WebhookConfigService {
     WebhookConfigResponse create(UUID merchantId, UpdateWebhookConfigRequest request);
 
     List<WebhookConfigResponse> list(UUID merchantId);
+    String getCheckoutReturnUrl(UUID merchantId);
 
     WebhookConfigResponse getById(UUID merchantId, UUID configId);
 

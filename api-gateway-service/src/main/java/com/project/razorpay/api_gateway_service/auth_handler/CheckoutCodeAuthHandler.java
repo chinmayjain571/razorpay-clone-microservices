@@ -1,5 +1,7 @@
-package com.project.razorpay.api_gateway_service.security;
+package com.project.razorpay.api_gateway_service.auth_handler;
 
+import com.project.razorpay.api_gateway_service.exception.GatewayAuthenticationException;
+import com.project.razorpay.api_gateway_service.security.HeaderAugmentingRequestWrapper;
 import com.project.razorpay.common_lib.checkout.CheckoutCodeStore;
 import com.project.razorpay.common_lib.dto.CheckoutCodeBinding;
 import com.project.razorpay.common_lib.enums.PaymentMethod;
@@ -37,6 +39,7 @@ import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -52,6 +55,9 @@ public class CheckoutCodeAuthHandler {
     private static final String CARD_TOKEN_KEY_PREFIX = "checkout:card-token:";
     private static final PathPattern ORDER_PATH = PathPatternParser.defaultInstance.parse("/v1/orders/{orderId}");
     private static final PathPattern PAYMENT_INIT_PATH = PathPatternParser.defaultInstance.parse("/v1/payments");
+    private static final PathPattern PAYMENT_STATUS_PATH = PathPatternParser.defaultInstance.parse("/v1/payments/{paymentId}/status");
+    private static final PathPattern CHECKOUT_RETURN_URL_PATH =
+            PathPatternParser.defaultInstance.parse("/v1/merchants/webhooks/checkout-return-url");
     private static final PathPattern TOKENIZATION_PATH = PathPatternParser.defaultInstance.parse("/v1/vault/tokenize");
     private static final int MAX_BODY_BYTES = 16 * 1024;
     private static final String INVALID_CODE_MESSAGE = "Invalid or expired checkout code";
@@ -93,8 +99,18 @@ public class CheckoutCodeAuthHandler {
             return authorizePaymentRequest(request, binding, checkoutCode);
         }
 
-        if (ORDER_PATH.matches(path)) {
-            return authorizeOrderRequest(path, binding);
+        var orderPath = ORDER_PATH.matchAndExtract(path);
+        if (orderPath != null) {
+            return authorizeOrderRead(binding, orderPath.getUriVariables().get("orderId"));
+        }
+
+        if (PAYMENT_STATUS_PATH.matches(path)) {
+            // Compare the same order ID that Payment Service will use for the lookup.
+            String[] orderIds = request.getParameterValues("orderId");
+            if (orderIds == null || orderIds.length != 1 || orderIds[0].isBlank()) {
+                throw checkoutError(BAD_REQUEST, "A single orderId is required");
+            }
+            return authorizeOrderRead(binding, orderIds[0]);
         }
 
         if (TOKENIZATION_PATH.matches(path)) {
@@ -102,7 +118,12 @@ public class CheckoutCodeAuthHandler {
             return buildCheckoutPostHeaders(request, binding, checkoutCode, TOKENIZATION_KEY_PREFIX);
         }
 
-        return Map.of();
+        if (CHECKOUT_RETURN_URL_PATH.matches(path)) {
+            // The return URL belongs to the merchant verified by the checkout code.
+            return Map.of(MerchantContextFilter.MERCHANT_ID_HEADER, binding.merchantId().toString());
+        }
+
+        throw checkoutError(FORBIDDEN, "Checkout authentication is not allowed for this endpoint");
     }
 
     public Map<String, String> authorizePaymentRequest(
@@ -152,7 +173,7 @@ public class CheckoutCodeAuthHandler {
         );
     }
 
-    void forwardCheckoutRequest(
+    public void forwardCheckoutRequest(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain, String authHeader
     ) throws ServletException, IOException {
         var binding = (CheckoutCodeBinding) request.getAttribute(TOKENIZATION_BINDING);
@@ -235,11 +256,7 @@ public class CheckoutCodeAuthHandler {
         }
     }
 
-    public Map<String, String> authorizeOrderRequest(PathContainer path, CheckoutCodeBinding binding) {
-        var orderId = ORDER_PATH.matchAndExtract(path).getUriVariables().get("orderId");
-        if (orderId == null) {
-            throw checkoutError(BAD_REQUEST, "Checkout authentication is not allowed for the endpoint");
-        }
+    private Map<String, String> authorizeOrderRead(CheckoutCodeBinding binding, String orderId) {
         verifyOrder(binding, orderId);
 
         return Map.of(
@@ -270,6 +287,7 @@ public class CheckoutCodeAuthHandler {
     private static GatewayAuthenticationException checkoutError(HttpStatus status, String message) {
         String errorCode = switch (status) {
             case BAD_REQUEST -> "INVALID_CHECKOUT_AUTH";
+            case FORBIDDEN -> "AUTH_SCHEME_NOT_ALLOWED";
             case SERVICE_UNAVAILABLE -> "CHECKOUT_VERIFICATION_UNAVAILABLE";
             default -> status.name();
         };

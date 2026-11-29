@@ -26,7 +26,11 @@ public class MerchantWebhookConfig extends BaseEntity {
     private Merchant merchant;
 
     @Column(nullable = false, length = 500)
-    private String targetUrl; //www.zara.com/webhook/success
+    private String targetUrl; //http://localhost:8085/webhooks/razorpay
+
+    // Checkout sends the customer's browser here after payment.
+    @Column(nullable = false, length = 500)
+    private String checkoutReturnUrl; //http://localhost:8085/payment-result
 
     @Column(length = 255)
     private String webhookSecret;

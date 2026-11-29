@@ -5,10 +5,15 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record UpdateWebhookConfigRequest(
-        @NotBlank(message = "Webhook URL is required")
+        @NotBlank(message = "Webhook target URL is required")
         @Size(max = 500)
         @Pattern(regexp = "^https?://.+", message = "Webhook URL must be a valid http(s) URL")
         String targetUrl,
+
+        @NotBlank(message = "Webhook checkout return URL is required")
+        @Size(max = 500)
+        @Pattern(regexp = "^https?://.+", message = "Webhook URL must be a valid http(s) URL")
+        String checkoutReturnUrl,
 
         // Comma-separated fine-grained event type names (e.g. "PAYMENT_STATUS_CHANGED,REFUND_CREATED").
         // Null/blank/"ALL" subscribes to every event type.

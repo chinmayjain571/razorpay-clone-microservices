@@ -1,5 +1,9 @@
 package com.project.razorpay.api_gateway_service.security;
 
+import com.project.razorpay.api_gateway_service.auth_handler.ApiKeyAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.BankCallbackAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.CheckoutCodeAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.JwtAuthHandler;
 import com.project.razorpay.common_lib.idempotency.IdempotencyFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -29,10 +33,10 @@ public class WebSecurityConfig {
     @Bean
     SecurityFilterChain gatewaySecurity(
             HttpSecurity http, JwtAuthHandler jwt, ApiKeyAuthHandler apiKey, CheckoutCodeAuthHandler checkout,
-            SecurityRouteMatcher routes, ObjectMapper mapper
+            BankCallbackAuthHandler bankCallback, SecurityRouteMatcher routes, ObjectMapper mapper
     ) {
         // Register this filter only inside Spring Security's chain.
-        var gatewayAuth = new GatewayAuthFilter(jwt, apiKey, checkout, routes, mapper);
+        var gatewayAuth = new GatewayAuthFilter(jwt, apiKey, checkout, bankCallback, routes, mapper);
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Gateway credentials are sent in headers, and no login session is created.

@@ -2,8 +2,9 @@ package com.project.razorpay.vault_service.processor;
 
 import com.project.razorpay.common_lib.dto.PaymentProcessorRequest;
 import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
-import com.project.razorpay.common_lib.util.RandomizerUtil;
+import com.project.razorpay.common_lib.mockbank.MockBankSessionClient;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -11,10 +12,13 @@ import java.util.concurrent.CompletableFuture;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class CardPaymentProcessor {
 
     public static final String PAN_CARD_DECLINED = "4000000000000002";
     public static final String PAN_CARD_EXPIRED = "4000000000000069";
+
+    private final MockBankSessionClient mockBankSessionClient;
 
     @Bulkhead(name = "vault-card-processor", type = Bulkhead.Type.THREADPOOL)
     public CompletableFuture<PaymentProcessorResponse> charge(PaymentProcessorRequest request) {
@@ -34,12 +38,6 @@ public class CardPaymentProcessor {
             );
         }
 
-        String processorRef = "CARD_PROCESSOR_"+ RandomizerUtil.randomBase64(16);
-
-        String bankRef = "BANK_REF_" + RandomizerUtil.randomBase64(16);
-
-        String redirectUrl = "https://www.icici.bank.in/personal-banking/ways-to-bank/net-banking";
-
-        return CompletableFuture.completedFuture(new PaymentProcessorResponse.Pending(processorRef, bankRef, redirectUrl));
+        return CompletableFuture.completedFuture(mockBankSessionClient.openSession(request));
     }
 }

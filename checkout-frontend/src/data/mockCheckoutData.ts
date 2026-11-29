@@ -1,6 +1,6 @@
 export type PaymentMethodId = 'upi' | 'netbanking' | 'card';
 
-export type PaymentResultStatus = 'processing' | 'success' | 'failed';
+export type PaymentResultStatus = 'processing' | 'success' | 'failed' | 'refunded';
 
 export interface PaymentResultState {
   status: PaymentResultStatus;

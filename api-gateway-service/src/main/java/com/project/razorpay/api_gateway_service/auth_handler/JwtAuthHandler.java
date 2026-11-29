@@ -1,5 +1,6 @@
-package com.project.razorpay.api_gateway_service.security;
+package com.project.razorpay.api_gateway_service.auth_handler;
 
+import com.project.razorpay.api_gateway_service.exception.GatewayAuthenticationException;
 import com.project.razorpay.common_lib.web.MerchantContextFilter;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;

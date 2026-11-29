@@ -3,7 +3,8 @@ package com.project.razorpay.api_gateway_service.dto;
 public enum AuthScheme {
     BEARER("Bearer "),
     BASIC("Basic "),
-    CHECKOUT("Checkout ");
+    CHECKOUT("Checkout "),
+    BANK_CALLBACK("BankCallback ");
 
     private final String prefix;
 

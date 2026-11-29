@@ -20,7 +20,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CheckoutCodeServiceImpl implements CheckoutCodeService {
 
-    private static final Duration CODE_TTL = Duration.ofMinutes(5);
+    private static final Duration CODE_TTL = Duration.ofMinutes(10);
 
     private final OrderRepository orderRepository;
     private final CheckoutCodeStore checkoutCodeStore;

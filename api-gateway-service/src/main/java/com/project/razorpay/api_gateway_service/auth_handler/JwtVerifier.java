@@ -1,4 +1,4 @@
-package com.project.razorpay.api_gateway_service.security;
+package com.project.razorpay.api_gateway_service.auth_handler;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;

@@ -8,13 +8,15 @@ import { FailedCrossIcon, SpinnerIcon, SuccessCheckIcon } from './Icons';
 interface PaymentResultViewProps {
   order: OrderDetails;
   result: PaymentResultState;
-  onTryAnotherMethod: () => void;
+  onTryAnotherMethod?: () => void;
+  checkingStatus?: boolean;
 }
 
 export default function PaymentResultView({
   order,
   result,
   onTryAnotherMethod,
+  checkingStatus = false,
 }: PaymentResultViewProps) {
   const { status, failureReason, paymentId } = result;
   const formattedAmount = formatInr(order.amountInInr);
@@ -33,11 +35,11 @@ export default function PaymentResultView({
               <SpinnerIcon />
             </div>
             <h3 className="mt-0 mb-2 text-lg font-bold text-slate-900">
-              {paymentId ? 'Payment initiation accepted' : 'Checking your payment'}
+              {paymentId && !checkingStatus ? 'Payment initiation accepted' : 'Checking your payment'}
             </h3>
             <p className="mt-0 mb-6 text-sm leading-relaxed text-slate-500">
-              {paymentId
-                ? 'Authorization is pending.'
+              {checkingStatus ? 'Please wait while we confirm the result with the payment service.'
+                : paymentId ? 'Authorization is pending.'
                 : 'Please wait while we confirm your payment status. Do not close or refresh this window.'}
             </p>
           </>
@@ -71,10 +73,16 @@ export default function PaymentResultView({
               </p>
             ) : (
               <p className="mt-0 mb-6 text-sm leading-relaxed text-slate-500">
-                We could not complete your payment. Please try another payment method.
+                {onTryAnotherMethod
+                  ? 'We could not complete your payment. Please try another payment method.'
+                  : 'This payment attempt could not be completed.'}
               </p>
             )}
           </>
+        )}
+
+        {status === 'refunded' && (
+          <h3 className="mt-0 mb-6 text-lg font-bold text-slate-900">Payment refunded</h3>
         )}
 
         <dl className="m-0 w-full divide-y divide-slate-200 rounded-lg border border-slate-200 bg-slate-50/70 text-left">
@@ -111,7 +119,7 @@ export default function PaymentResultView({
           </div>
         )}
 
-        {status === 'failed' && (
+        {status === 'failed' && onTryAnotherMethod && (
           <div className="mt-6 w-full sm:w-auto">
             <button
               type="button"

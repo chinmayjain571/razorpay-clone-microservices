@@ -2,15 +2,19 @@ package com.project.razorpay.merchant_service.controller;
 
 import com.project.razorpay.common_lib.context.MerchantContext;
 import com.project.razorpay.merchant_service.dto.request.UpdateWebhookConfigRequest;
+import com.project.razorpay.merchant_service.dto.response.CheckoutReturnUrlResponse;
 import com.project.razorpay.merchant_service.dto.response.WebhookConfigResponse;
 import com.project.razorpay.merchant_service.service.WebhookConfigService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
+
+import static com.project.razorpay.common_lib.web.MerchantRequestGuard.withMerchantId;
 
 @RestController
 @RequestMapping("/v1/merchants/webhooks")
@@ -28,6 +32,13 @@ public class WebhookConfigController {
     @GetMapping
     public ResponseEntity<List<WebhookConfigResponse>> list() {
         return ResponseEntity.ok(webhookConfigService.list(merchantContext.getMerchantId()));
+    }
+
+    @GetMapping("/checkout-return-url")
+    public ResponseEntity<CheckoutReturnUrlResponse> getCheckoutReturnUrl() {
+        return withMerchantId(merchantContext, merchantId -> ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new CheckoutReturnUrlResponse(webhookConfigService.getCheckoutReturnUrl(merchantId))));
     }
 
     @GetMapping("/{id}")

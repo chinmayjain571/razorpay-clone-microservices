@@ -1,6 +1,11 @@
 package com.project.razorpay.api_gateway_service.security;
 
+import com.project.razorpay.api_gateway_service.auth_handler.ApiKeyAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.BankCallbackAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.CheckoutCodeAuthHandler;
+import com.project.razorpay.api_gateway_service.auth_handler.JwtAuthHandler;
 import com.project.razorpay.api_gateway_service.dto.AuthScheme;
+import com.project.razorpay.api_gateway_service.exception.GatewayAuthenticationException;
 import com.project.razorpay.common_lib.exception.RateLimitException;
 import com.project.razorpay.common_lib.web.MerchantContextFilter;
 import jakarta.servlet.FilterChain;
@@ -31,6 +36,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
     private final JwtAuthHandler jwtAuthHandler;
     private final ApiKeyAuthHandler apiKeyAuthHandler;
     private final CheckoutCodeAuthHandler checkoutCodeAuthHandler;
+    private final BankCallbackAuthHandler bankCallbackAuthHandler;
     private final SecurityRouteMatcher securityRouteMatcher;
     private final ObjectMapper objectMapper;
 
@@ -49,7 +55,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
         }
 
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-        AuthScheme scheme = authScheme(authHeader); // scheme -> CHECKOUT, BASIC(API_KEY), BEARER(JWT)
+        AuthScheme scheme = authScheme(authHeader);  // scheme -> CHECKOUT, BASIC(API_KEY), BEARER(JWT), BANK_CALLBACK
 
         // Return 401 if the auth scheme is missing or unknown.
         if (scheme == null) {
@@ -68,6 +74,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
                 case CHECKOUT -> checkoutCodeAuthHandler.authenticate(wrapped, response, access.path(), authHeader);
                 case BASIC -> apiKeyAuthHandler.authenticate(authHeader, response);
                 case BEARER -> jwtAuthHandler.authenticate(authHeader.substring(AuthScheme.BEARER.prefix().length()));
+                case BANK_CALLBACK -> bankCallbackAuthHandler.authenticate(wrapped, authHeader);
             };
             identityHeaders.forEach(wrapped::putHeader);
         } catch (RateLimitException e) {
@@ -86,13 +93,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Set the verified merchant as the request principal.
-        var authentication = UsernamePasswordAuthenticationToken.authenticated(
-                wrapped.getHeader(MerchantContextFilter.MERCHANT_ID_HEADER), null, List.of()
-        );
-        var context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
+        setRequestAuthentication(scheme, wrapped);
 
         if (scheme == AuthScheme.CHECKOUT) {
             try {
@@ -105,12 +106,24 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
         filterChain.doFilter(wrapped, response);
     }
 
+    private static void setRequestAuthentication(AuthScheme scheme, HttpServletRequest request) {
+        // Use the bank identity for callbacks and the verified merchant ID for merchant requests.
+        String principal = scheme == AuthScheme.BANK_CALLBACK
+                ? "mock-bank"
+                : request.getHeader(MerchantContextFilter.MERCHANT_ID_HEADER);
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(principal, null, List.of());
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+    }
+
     private static AuthScheme authScheme(String authorization) {
         return switch (authorization) {
             case null -> null;
             case String auth when auth.startsWith(AuthScheme.CHECKOUT.prefix()) -> AuthScheme.CHECKOUT;
             case String auth when auth.startsWith(AuthScheme.BASIC.prefix()) -> AuthScheme.BASIC;
             case String auth when auth.startsWith(AuthScheme.BEARER.prefix()) -> AuthScheme.BEARER;
+            case String auth when auth.startsWith(AuthScheme.BANK_CALLBACK.prefix()) -> AuthScheme.BANK_CALLBACK;
             default -> null;
         };
     }

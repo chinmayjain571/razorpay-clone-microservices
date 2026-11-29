@@ -7,6 +7,7 @@ import com.project.razorpay.common_lib.enums.PaymentStatus;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.dto.request.PaymentInitRequest;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;
+import com.project.razorpay.payment_service.dto.response.PaymentStatusResponse;
 import com.project.razorpay.payment_service.entity.OrderRecord;
 import com.project.razorpay.payment_service.entity.Payment;
 import com.project.razorpay.payment_service.gateway.PaymentGatewayRouter;
@@ -75,6 +76,13 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    public PaymentStatusResponse getStatus(UUID merchantId, UUID paymentId, UUID orderId) {
+        PaymentStatus status = paymentRepository.findStatusByIdAndOrderIdAndMerchantId(paymentId, orderId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        return new PaymentStatusResponse(paymentId, orderId, status);
+    }
+
+    @Override
     @Transactional
     public PaymentResponse capture(UUID merchantId, UUID paymentId) {
 //      Payment payment = paymentRepository.findByIdAndMerchantId(paymentId, merchantId)
@@ -118,37 +126,39 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional
-    public void resolveAuthorization(UUID paymentId, boolean approve,
-                                     String bankRef, String errorCode, String errorDescription) {
-        // Match order cancellation/refund creation: acquire Order before Payment.
+    public PaymentStatus resolveAuthorization(UUID paymentId, UUID sessionId, boolean approved, String bankReference,
+                                              String errorCode, String errorDescription) {
+        // Match the lock order used by cancellation and refunds.
         UUID orderId = paymentRepository.findOrderIdById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
-        orderRepository.findByIdForUpdate(orderId)
+        OrderRecord orderRecord = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 
-        if (payment.getStatus() != PaymentStatus.AUTHORIZING) {
-            log.warn("Payment is not in Authorizing state, paymentID: {}, status: {}", paymentId, payment.getStatus());
-            return;
+        if (!sessionId.toString().equals(payment.getProcessorReference())) {
+            throw new ResourceNotFoundException("Payment", paymentId);
         }
 
-        OrderRecord orderRecord = payment.getOrder();
+        // Return the saved status if the bank retries a callback we already processed.
+        if (payment.getStatus() != PaymentStatus.AUTHORIZING) {
+            return payment.getStatus();
+        }
 
-        if (approve) {
+        if (approved) {
             paymentTransitionService.apply(payment, PaymentEvent.AUTHORIZE_SUCCESS);
-            payment.setBankReference(bankRef);
+            payment.setBankReference(bankReference);
             payment.setAuthorizedAt(LocalDateTime.now());
 
             // Auto-capture
             paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_REQUEST);
             PaymentResult captureResult = paymentGatewayRouter.capture(payment.getMethod(), paymentId);
 
-            if(captureResult instanceof PaymentResult.Success success) {
+            if (captureResult instanceof PaymentResult.Success) {
                 paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_SUCCESS);
                 payment.setCapturedAt(LocalDateTime.now());
                 orderRecord.setOrderStatus(OrderStatus.PAID);
-            } else if (captureResult instanceof  PaymentResult.Failure failure){
+            } else if (captureResult instanceof PaymentResult.Failure failure) {
                 paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_FAIL);
                 payment.setErrorCode(failure.errorCode());
                 payment.setErrorDescription(failure.errorDescription());
@@ -163,7 +173,7 @@ public class PaymentServiceImpl implements PaymentService {
         orderRepository.save(orderRecord);
 
         eventPublisher.publish(EventAggregateType.PAYMENT, payment.getId(), "PAYMENT_STATUS_CHANGED",
-                Map.of("orderId", payment.getOrder().getId().toString(),
+                Map.of("orderId", orderId.toString(),
                         "paymentId", payment.getId().toString(),
                         "merchantId", payment.getMerchantId().toString(),
                         "paymentStatus", payment.getStatus().name(),
@@ -172,5 +182,6 @@ public class PaymentServiceImpl implements PaymentService {
                         "paymentMethod", payment.getMethod()
                 )
         );
+        return payment.getStatus();
     }
 }

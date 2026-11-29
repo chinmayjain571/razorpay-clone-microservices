@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import CardPanel from './components/CardPanel';
-import CheckoutHeader from './components/CheckoutHeader';
-import { LockIcon, SpinnerIcon } from './components/Icons';
+import { CheckoutLayout, CheckoutNotice } from './components/CheckoutLayout';
+import { SpinnerIcon } from './components/Icons';
 import NetBankingPanel from './components/NetBankingPanel';
 import PaymentMethodMenu from './components/PaymentMethodMenu';
 import PaymentResultView from './components/PaymentResultView';
+import PaymentReturnPage from './components/PaymentReturnPage';
 import UpiPanel from './components/UpiPanel';
 import {
   fetchCheckoutOrder,
@@ -14,11 +15,20 @@ import {
 } from './data/checkoutOrder';
 import {
   CheckoutPaymentError,
+  getPaymentResultStatus,
   initiatePayment,
   tokenizeCard,
   type CardDetails,
   type PaymentAttempt,
 } from './data/checkoutPayment';
+import {
+  CHECKOUT_RETURN_PATH,
+  PAYMENT_OPTIONS_PATH,
+  clearCheckoutReturn,
+  readCheckoutReturn,
+  readReturnPaymentId,
+  saveCheckoutReturn,
+} from './data/checkoutReturn';
 import {
   NET_BANKING_BANKS,
   PAYMENT_METHODS,
@@ -50,6 +60,13 @@ export default function App() {
   const isPreview = pathname === '/' && (params.get('demo') === '1' || params.has('demoStatus'));
   const [checkoutLink] = useState(() => readCheckoutLink(pathname, hash));
 
+  if (pathname === CHECKOUT_RETURN_PATH) {
+    return <PaymentReturnPage paymentId={readReturnPaymentId(search)} />;
+  }
+  if (pathname === PAYMENT_OPTIONS_PATH) {
+    return <ResumeCheckout paymentId={readReturnPaymentId(search)} />;
+  }
+
   if (isPreview) {
     return <Checkout order={getOrderFromUrl(search)} initialPaymentResult={getDemoStatusFromUrl(search)} />;
   }
@@ -59,6 +76,25 @@ export default function App() {
   }
 
   return <LiveCheckout link={checkoutLink} />;
+}
+
+function ResumeCheckout({ paymentId }: { paymentId: string | null }) {
+  const [link] = useState<CheckoutLink | null>(() => {
+    const session = paymentId ? readCheckoutReturn(paymentId) : null;
+    return session ? { orderId: session.order.orderId, checkoutCode: session.checkoutCode } : null;
+  });
+
+  useEffect(() => {
+    if (!paymentId || !link) return;
+    // Restore the original Checkout link so refreshing keeps this order open.
+    const fragment = new URLSearchParams({ code: link.checkoutCode });
+    window.history.replaceState(null, '', `/checkout/${link.orderId}#${fragment}`);
+    clearCheckoutReturn(paymentId);
+  }, [paymentId, link]);
+
+  return link
+    ? <LiveCheckout link={link} />
+    : <CheckoutNotice title="Checkout session unavailable" message="Open Checkout again from your store’s order page." />;
 }
 
 function LiveCheckout({ link }: { link: CheckoutLink }) {
@@ -100,35 +136,6 @@ function LiveCheckout({ link }: { link: CheckoutLink }) {
       checkoutCode={link.checkoutCode}
       initialPaymentResult={result.status === 'PAID' ? { status: 'success' } : null}
     />
-  );
-}
-
-function CheckoutNotice({
-  title,
-  message,
-  loading = false,
-  retry = false,
-}: { title: string; message: string; loading?: boolean; retry?: boolean }) {
-  return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <section
-        className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-6 py-8 text-center shadow-sm"
-        role={loading ? 'status' : 'alert'}
-      >
-        {loading && <div className="mb-3 flex justify-center" aria-hidden="true"><SpinnerIcon /></div>}
-        <h1 className="m-0 text-lg font-bold text-slate-900">{title}</h1>
-        <p className="mt-2 mb-0 text-sm leading-relaxed text-slate-600">{message}</p>
-        {retry && (
-          <button
-            type="button"
-            className="mt-5 cursor-pointer rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-            onClick={() => window.location.reload()}
-          >
-            Try again
-          </button>
-        )}
-      </section>
-    </main>
   );
 }
 
@@ -223,11 +230,13 @@ function Checkout({
     try {
       attempt = await buildAttempt();
       const payment = await initiatePayment(checkoutCode, attempt);
+      // Save this attempt before leaving Checkout so the same tab can check its status on return.
+      if (payment.redirectUrl && !saveCheckoutReturn(payment.id, order, checkoutCode)) {
+        throw new CheckoutPaymentError('Payment was started. Allow session storage in this tab, then retry the same request to open the bank.', true);
+      }
       setRetryAttempt(null);
-      const success = payment.status === 'CAPTURED' || payment.status === 'SETTLED';
-      const failed = ['FAILED', 'CANCELLED', 'AUTH_EXPIRED'].includes(payment.status);
       setPaymentResult({
-        status: success ? 'success' : failed ? 'failed' : 'processing',
+        status: getPaymentResultStatus(payment.status),
         paymentId: payment.id,
       });
       if (payment.redirectUrl) {
@@ -243,108 +252,87 @@ function Checkout({
   }
 
   return (
-    <main className="flex min-h-screen items-start justify-center p-3 sm:items-center sm:px-4 sm:py-6">
-      <div className="w-full max-w-[860px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-        <CheckoutHeader
-          merchantName={order.merchantName}
-          amountInInr={order.amountInInr}
-          orderRef={order.receipt?.trim() || order.orderId}
+    <CheckoutLayout order={order} title={paymentResult ? 'Payment status' : 'Payment options'}>
+      {paymentResult ? (
+        <PaymentResultView
+          order={order}
+          result={paymentResult}
+          onTryAnotherMethod={handleTryAnotherMethod}
         />
-
-        <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
-          <h2 className="m-0 text-base font-semibold text-slate-900">
-            {paymentResult ? 'Payment status' : 'Payment options'}
-          </h2>
-        </div>
-
-        {paymentResult ? (
-          <PaymentResultView
-            order={order}
-            result={paymentResult}
-            onTryAnotherMethod={handleTryAnotherMethod}
+      ) : (
+        <div className="grid grid-cols-1 md:min-h-[390px] md:grid-cols-[270px_1fr]">
+          <PaymentMethodMenu
+            methods={PAYMENT_METHODS}
+            selectedMethod={selectedMethod}
+            onSelectMethod={handleSelectMethod}
           />
-        ) : (
-          <div className="grid grid-cols-1 md:min-h-[390px] md:grid-cols-[270px_1fr]">
-            <PaymentMethodMenu
-              methods={PAYMENT_METHODS}
-              selectedMethod={selectedMethod}
-              onSelectMethod={handleSelectMethod}
-            />
 
-            <div className="flex flex-col justify-between p-4 sm:px-7 sm:py-6">
-              <fieldset disabled={isSubmitting || retryAttempt !== null} className="m-0 min-w-0 border-0 p-0">
-                {selectedMethod === 'upi' && (
-                  <UpiPanel orderId={order.orderId} onContinue={handleContinue} />
-                )}
-
-                {selectedMethod === 'netbanking' && (
-                  <NetBankingPanel
-                    orderId={order.orderId}
-                    banks={NET_BANKING_BANKS}
-                    selectedBank={selectedBank}
-                    onSelectBank={handleSelectBank}
-                    onContinue={handleContinue}
-                  />
-                )}
-
-                {selectedMethod === 'card' && (
-                  <CardPanel onPay={handleCardSubmit} />
-                )}
-              </fieldset>
-
-              {isSubmitting && (
-                <div role="status" className="mt-5 flex items-center gap-2 text-sm text-slate-600">
-                  <SpinnerIcon /> Starting payment…
-                </div>
+          <div className="flex flex-col justify-between p-4 sm:px-7 sm:py-6">
+            <fieldset disabled={isSubmitting || retryAttempt !== null} className="m-0 min-w-0 border-0 p-0">
+              {selectedMethod === 'upi' && (
+                <UpiPanel orderId={order.orderId} onContinue={handleContinue} />
               )}
 
-              {paymentError && (
-                <div className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
-                  <p role="alert" className="m-0">{paymentError}</p>
-                  {retryAttempt && (
-                    <button
-                      type="button"
-                      className="mt-2 cursor-pointer font-semibold underline"
-                      onClick={() => void submitPayment(() => retryAttempt)}
-                    >
-                      Retry payment request
-                    </button>
-                  )}
-                </div>
+              {selectedMethod === 'netbanking' && (
+                <NetBankingPanel
+                  orderId={order.orderId}
+                  banks={NET_BANKING_BANKS}
+                  selectedBank={selectedBank}
+                  onSelectBank={handleSelectBank}
+                  onContinue={handleContinue}
+                />
               )}
 
-              {demoConfirmation && (
-                <div
-                  className="mt-5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-3 text-blue-950"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div className="mb-1 text-[0.85rem] font-bold">
-                    Demo mode: selection ready for backend initiation
-                  </div>
-                  <p className="m-0 text-[0.82rem] leading-relaxed">
-                    Order <strong className="font-mono">{demoConfirmation.orderId}</strong> • Method:{' '}
-                    <strong>{METHOD_LABELS[demoConfirmation.selectedMethod]}</strong>
-                    {demoConfirmation.selectedBank ? (
-                      <>
-                        {' '}
-                        • Bank: <strong>{demoConfirmation.selectedBank}</strong>
-                      </>
-                    ) : null}
-                  </p>
-                </div>
+              {selectedMethod === 'card' && (
+                <CardPanel onPay={handleCardSubmit} />
               )}
-            </div>
+            </fieldset>
+
+            {isSubmitting && (
+              <div role="status" className="mt-5 flex items-center gap-2 text-sm text-slate-600">
+                <SpinnerIcon /> Starting payment…
+              </div>
+            )}
+
+            {paymentError && (
+              <div className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
+                <p role="alert" className="m-0">{paymentError}</p>
+                {retryAttempt && (
+                  <button
+                    type="button"
+                    className="mt-2 cursor-pointer font-semibold underline"
+                    onClick={() => void submitPayment(() => retryAttempt)}
+                  >
+                    Retry payment request
+                  </button>
+                )}
+              </div>
+            )}
+
+            {demoConfirmation && (
+              <div
+                className="mt-5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-3 text-blue-950"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="mb-1 text-[0.85rem] font-bold">
+                  Demo mode: selection ready for backend initiation
+                </div>
+                <p className="m-0 text-[0.82rem] leading-relaxed">
+                  Order <strong className="font-mono">{demoConfirmation.orderId}</strong> • Method:{' '}
+                  <strong>{METHOD_LABELS[demoConfirmation.selectedMethod]}</strong>
+                  {demoConfirmation.selectedBank ? (
+                    <>
+                      {' '}
+                      • Bank: <strong>{demoConfirmation.selectedBank}</strong>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            )}
           </div>
-        )}
-
-        <footer className="flex justify-center border-t border-slate-200 bg-slate-50 px-6 py-3">
-          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-            <LockIcon />
-            Demo checkout • No real payment processed
-          </span>
-        </footer>
-      </div>
-    </main>
+        </div>
+      )}
+    </CheckoutLayout>
   );
 }

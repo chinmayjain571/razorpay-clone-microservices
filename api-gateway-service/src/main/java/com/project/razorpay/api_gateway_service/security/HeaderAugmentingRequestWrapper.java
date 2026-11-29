@@ -35,11 +35,11 @@ public class HeaderAugmentingRequestWrapper extends HttpServletRequestWrapper {
         extraHeaders.put(name, value);
     }
 
-    void removeHeader(String name) {
+    public void removeHeader(String name) {
         extraHeaders.put(name, null);
     }
 
-    byte[] cacheBody(int maxBytes) throws IOException {
+    public byte[] cacheBody(int maxBytes) throws IOException {
         if (cachedBody == null) {
             // The extra byte lets the caller detect requests exceeding its limit.
             cachedBody = super.getInputStream().readNBytes(maxBytes + 1);

@@ -1,3 +1,6 @@
+import type { CheckoutLink } from './checkoutOrder';
+import type { PaymentResultStatus } from './mockCheckoutData';
+
 interface PaymentInitRequest {
   orderId: string;
   method: 'UPI' | 'NETBANKING' | 'CARD';
@@ -27,6 +30,58 @@ export interface PaymentResult {
 export class CheckoutPaymentError extends Error {
   constructor(message: string, public readonly retryable = false) {
     super(message);
+  }
+}
+
+const PAYMENT_STATUSES = [
+  'CREATED', 'AUTHORIZING', 'AUTHORIZED', 'CAPTURING', 'CAPTURED',
+  'FAILED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'AUTH_EXPIRED',
+] as const;
+
+export type PaymentStatusResult =
+  | { status: (typeof PAYMENT_STATUSES)[number] }
+  | { error: 'expired' | 'forbidden' | 'not-found' | 'unavailable' };
+
+export function getPaymentResultStatus(status: string): PaymentResultStatus {
+  switch (status) {
+    case 'CAPTURED':
+    case 'SETTLED':
+      return 'success';
+    case 'FAILED':
+    case 'CANCELLED':
+    case 'AUTH_EXPIRED':
+      return 'failed';
+    case 'REFUNDED':
+      return 'refunded';
+    default:
+      return 'processing';
+  }
+}
+
+export async function fetchPaymentStatus(
+  paymentId: string,
+  { orderId, checkoutCode }: CheckoutLink,
+  signal: AbortSignal,
+): Promise<PaymentStatusResult> {
+  const query = new URLSearchParams({ orderId });
+  try {
+    const response = await fetch(`/v1/payments/${encodeURIComponent(paymentId)}/status?${query}`, {
+      headers: { Authorization: `Checkout ${checkoutCode}` },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    });
+    if (response.status === 401) return { error: 'expired' };
+    if (response.status === 403) return { error: 'forbidden' };
+    if (response.status === 404) return { error: 'not-found' };
+    if (!response.ok) return { error: 'unavailable' };
+
+    const data = await response.json();
+    if (data?.paymentId !== paymentId || data.orderId !== orderId) return { error: 'unavailable' };
+    const status = PAYMENT_STATUSES.find(value => value === data.status);
+    return status ? { status } : { error: 'unavailable' };
+  } catch {
+    return { error: 'unavailable' };
   }
 }
 

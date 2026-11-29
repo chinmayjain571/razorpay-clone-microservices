@@ -17,6 +17,7 @@ export default defineConfig(() => {
         '/v1/orders': gatewayUrl,
         '/v1/payments': gatewayUrl,
         '/v1/vault/tokenize': gatewayUrl,
+        '/v1/merchants/webhooks/checkout-return-url': gatewayUrl,
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

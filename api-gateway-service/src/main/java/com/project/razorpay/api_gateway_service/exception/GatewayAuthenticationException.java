@@ -1,4 +1,4 @@
-package com.project.razorpay.api_gateway_service.security;
+package com.project.razorpay.api_gateway_service.exception;
 
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
@@ -12,7 +12,7 @@ public class GatewayAuthenticationException extends RuntimeException {
         this(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", message);
     }
 
-    GatewayAuthenticationException(HttpStatus status, String errorCode, String message) {
+    public GatewayAuthenticationException(HttpStatus status, String errorCode, String message) {
         super(message);
         this.status = status;
         this.errorCode = errorCode;
