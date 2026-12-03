@@ -1,12 +1,17 @@
 package com.project.razorpay.payment_service.processor.strategy;
 
+import com.project.razorpay.payment_service.client.MockBankRefundClient;
 import com.project.razorpay.payment_service.dto.refund.RefundProcessorRequest;
 import com.project.razorpay.payment_service.dto.refund.RefundProcessorResult;
 import com.project.razorpay.payment_service.processor.RefundProcessor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class BankRefundProcessor implements RefundProcessor {
+
+    private final MockBankRefundClient mockBankRefundClient;
 
     @Override
     public RefundProcessorResult initiate(RefundProcessorRequest request) {
@@ -27,8 +32,6 @@ public class BankRefundProcessor implements RefundProcessor {
                     "INVALID_REFUND_AMOUNT", "Refund amount must be positive and have a currency");
         }
 
-        // The simulator treats refundId as the bank idempotency key. Retrying this
-        // operation returns the same registration reference, never another refund.
-        return new RefundProcessorResult.Pending("REFUND_PROCESSOR_" + request.refundId());
+        return mockBankRefundClient.registerRefund(request);
     }
 }

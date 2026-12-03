@@ -7,13 +7,13 @@ import com.project.razorpay.common_lib.exception.DuplicateResourceException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.dto.refund.RefundProcessorRequest;
 import com.project.razorpay.payment_service.dto.refund.RefundProcessorResult;
+import com.project.razorpay.payment_service.dto.request.BankRefundResultRequest;
 import com.project.razorpay.payment_service.dto.request.RefundRequest;
 import com.project.razorpay.payment_service.dto.response.RefundResponse;
 import com.project.razorpay.payment_service.entity.Payment;
 import com.project.razorpay.payment_service.entity.Refund;
 import com.project.razorpay.payment_service.mapper.RefundMapper;
 import com.project.razorpay.payment_service.outbox.OutboxEventPublisher;
-import com.project.razorpay.payment_service.repository.OrderRepository;
 import com.project.razorpay.payment_service.repository.PaymentRepository;
 import com.project.razorpay.payment_service.repository.RefundRepository;
 import com.project.razorpay.payment_service.statemachine.PaymentTransitionService;
@@ -142,19 +142,26 @@ public class RefundTransactionExecutor {
     }
 
     @Transactional
-    public void resolveRefund(UUID refundId, boolean success, String bankReference,
-                              String errorCode, String errorDescription) {
-        UUID paymentId = refundRepository.findPaymentIdById(refundId)
+    public RefundStatus resolveRefund(UUID paymentId, UUID refundId, BankRefundResultRequest result) {
+        refundRepository.findPaymentIdById(refundId)
+                .filter(paymentId::equals)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", refundId));
         // No order is modified here. All aggregate writers acquire Payment before Refund.
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
         Refund refund = refundRepository.findByIdForUpdate(refundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", refundId));
-        if (refund.getStatus() == RefundStatus.PROCESSED || refund.getStatus() == RefundStatus.FAILED) {
-            return;
+        // A signed result can arrive before the bank's registration response is saved.
+        if (refund.getStatus() == RefundStatus.PENDING && refund.getProcessorReference() == null) {
+            refund.setProcessorReference(result.processorReference());
+        } else if (!result.processorReference().equals(refund.getProcessorReference())) {
+            throw new ResourceNotFoundException("Refund", refundId);
         }
-        if (success) {
+        if (refund.getStatus() == RefundStatus.PROCESSED || refund.getStatus() == RefundStatus.FAILED) {
+            return refund.getStatus();
+        }
+        if (result.success()) {
+            String bankReference = result.bankReference();
             if (bankReference == null || bankReference.isBlank() || bankReference.length() > 100) {
                 throw new BusinessRuleViolationException("REFUND_BANK_REFERENCE_REQUIRED",
                         "Successful refund confirmation requires a valid bank reference");
@@ -169,8 +176,9 @@ public class RefundTransactionExecutor {
             publish(refund, "REFUND_PROCESSED");
             // Preserve Payment.bankReference: it identifies the ORIGINAL payment.
         } else {
-            fail(refund, errorCode, errorDescription);
+            fail(refund, result.errorCode(), result.errorDescription());
         }
+        return refund.getStatus();
     }
 
     @Transactional(readOnly = true)

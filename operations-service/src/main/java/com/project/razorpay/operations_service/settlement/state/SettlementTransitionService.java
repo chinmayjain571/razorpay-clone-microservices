@@ -1,4 +1,4 @@
-package com.project.razorpay.operations_service.settlement;
+package com.project.razorpay.operations_service.settlement.state;
 
 import com.project.razorpay.common_lib.enums.SettlementActor;
 import com.project.razorpay.common_lib.enums.SettlementEvent;

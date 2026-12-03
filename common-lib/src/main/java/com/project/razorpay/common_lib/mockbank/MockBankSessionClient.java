@@ -4,14 +4,13 @@ import com.project.razorpay.common_lib.dto.PaymentProcessorRequest;
 import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.entity.Money;
 import com.project.razorpay.common_lib.enums.PaymentMethod;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.net.URI;
-import java.time.Duration;
 import java.util.UUID;
 
 @Slf4j
@@ -21,14 +20,14 @@ public class MockBankSessionClient {
     private final String apiKey;
 
     public MockBankSessionClient(
-            @Value("${app.mock-bank.base-url:${MOCK_BANK_URL:http://localhost:8086}}") String baseUrl,
-            @Value("${MOCK_BANK_API_KEY:}") String apiKey
+            String baseUrl,
+            String apiKey,
+            String signingSecret,
+            MockBankRestClientFactory clientFactory
     ) {
         this.apiKey = apiKey;
-        var requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
-        requestFactory.setReadTimeout(Duration.ofSeconds(3));
-        restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+        // Keep Bearer-only deployments working while the bank adds signature verification.
+        restClient = clientFactory.create(baseUrl, signingSecret);
     }
 
     public PaymentProcessorResponse openSession(PaymentProcessorRequest request) {
@@ -37,12 +36,16 @@ public class MockBankSessionClient {
             return new PaymentProcessorResponse.Failure("BANK_SESSION_UNAVAILABLE", "Mock Bank could not open the payment page");
         }
 
+        // Forward the card details from Vault so Mock Bank can validate them.
+        DemoCardDetails card = request.method() == PaymentMethod.CARD
+                ? new DemoCardDetails(request.pan(), request.expiry())
+                : null;
+
         try {
-            // The demo bank only needs the payment ID, method and amount to open its page.
-            var bankRequest = new OpenSessionRequest(request.paymentId(), request.method(), request.amount());
+            var bankRequest = new OpenSessionRequest(request.paymentId(), request.method(), request.amount(), card);
             var session = restClient.post()
                     .uri("/internal/bank-sessions")
-                    // This key stays on the backend call. The browser only receives the page URL.
+                    // The bank still checks this header during the signing rollout.
                     .headers(headers -> headers.setBearerAuth(apiKey))
                     .body(bankRequest)
                     .retrieve()
@@ -56,6 +59,10 @@ public class MockBankSessionClient {
             // The session ID is the processor reference. The bank can supply a bank reference on approval.
             return new PaymentProcessorResponse.Pending(session.sessionId().toString(), null, session.redirectUrl().toString());
         } catch (RestClientException ex) {
+            if (request.method() == PaymentMethod.CARD && ex instanceof RestClientResponseException response
+                    && response.getStatusCode().value() == 422) {
+                return new PaymentProcessorResponse.Failure("CARD_DECLINED", "Mock Bank could not verify the demo card");
+            }
             log.warn("Mock Bank session request failed for paymentId={} ({})", request.paymentId(), ex.getClass().getSimpleName());
             return new PaymentProcessorResponse.Failure("BANK_SESSION_UNAVAILABLE", "Mock Bank could not open the payment page");
         }
@@ -66,7 +73,15 @@ public class MockBankSessionClient {
                 && ("http".equalsIgnoreCase(url.getScheme()) || "https".equalsIgnoreCase(url.getScheme()));
     }
 
-    private record OpenSessionRequest(UUID paymentId, PaymentMethod method, Money amount) {}
+    private record OpenSessionRequest(UUID paymentId, PaymentMethod method, Money amount,
+                                      @JsonInclude(JsonInclude.Include.NON_NULL) DemoCardDetails card) {}
+
+    private record DemoCardDetails(String number, String expiry) {
+        @Override
+        public String toString() {
+            return "DemoCardDetails[redacted]";
+        }
+    }
 
     private record OpenSessionResponse(UUID sessionId, URI redirectUrl) {}
 }

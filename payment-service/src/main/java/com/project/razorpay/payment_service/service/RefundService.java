@@ -1,5 +1,7 @@
 package com.project.razorpay.payment_service.service;
 
+import com.project.razorpay.common_lib.enums.RefundStatus;
+import com.project.razorpay.payment_service.dto.request.BankRefundResultRequest;
 import com.project.razorpay.payment_service.dto.request.RefundRequest;
 import com.project.razorpay.payment_service.dto.response.RefundResponse;
 import org.springframework.data.domain.Page;
@@ -16,5 +18,5 @@ public interface RefundService {
 
     RefundResponse retryInitiation(UUID refundId);
 
-    void resolveRefund(UUID refundId, boolean success, String bankReference, String errorCode, String errorDescription);
+    RefundStatus resolveRefund(UUID paymentId, UUID refundId, BankRefundResultRequest result);
 }

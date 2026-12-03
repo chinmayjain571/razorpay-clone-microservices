@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "settlement")
+@Table(name = "settlement", indexes = @Index(name = "idx_settlement_transfer_retry",
+        columnList = "status, next_transfer_retry_at"))
 @Builder
 @Getter
 @Setter
@@ -68,6 +69,12 @@ public class Settlement extends BaseEntity {
     private String bankReference;
 
     private LocalDateTime transferInitiatedAt;
+
+    @Column(length = 64)
+    private String transferDestinationFingerprint;
+
+    @Column(name = "next_transfer_retry_at")
+    private LocalDateTime nextTransferRetryAt;
 
     private LocalDateTime processedAt;
 

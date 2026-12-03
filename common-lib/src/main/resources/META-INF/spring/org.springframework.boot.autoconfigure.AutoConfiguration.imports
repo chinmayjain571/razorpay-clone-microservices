@@ -4,3 +4,4 @@ com.project.razorpay.common_lib.idempotency.SharedResilienceAutoConfiguration
 com.project.razorpay.common_lib.audit.SharedAuditAutoConfiguration
 com.project.razorpay.common_lib.exception.SharedExceptionAutoConfiguration
 com.project.razorpay.common_lib.web.SharedWebFilterAutoConfiguration
+com.project.razorpay.common_lib.mockbank.MockBankAutoConfiguration

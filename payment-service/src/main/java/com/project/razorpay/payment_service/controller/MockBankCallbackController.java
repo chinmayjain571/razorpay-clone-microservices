@@ -3,8 +3,11 @@ package com.project.razorpay.payment_service.controller;
 import com.project.razorpay.common_lib.enums.PaymentStatus;
 import com.project.razorpay.common_lib.exception.BusinessRuleViolationException;
 import com.project.razorpay.payment_service.dto.request.BankAuthorizationResultRequest;
+import com.project.razorpay.payment_service.dto.request.BankRefundResultRequest;
 import com.project.razorpay.payment_service.dto.response.BankAuthorizationResultResponse;
+import com.project.razorpay.payment_service.dto.response.BankRefundResultResponse;
 import com.project.razorpay.payment_service.service.PaymentService;
+import com.project.razorpay.payment_service.service.RefundService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +20,7 @@ import java.util.UUID;
 public class MockBankCallbackController {
 
     private final PaymentService paymentService;
+    private final RefundService refundService;
 
     @PostMapping("/{paymentId}/authorization-result")
     public BankAuthorizationResultResponse applyAuthorizationResult(
@@ -29,5 +33,12 @@ public class MockBankCallbackController {
         PaymentStatus status = paymentService.resolveAuthorization(paymentId, request.sessionId(),
                 request.approved(), request.bankReference(), request.errorCode(), request.errorDescription());
         return new BankAuthorizationResultResponse(status);
+    }
+
+    @PostMapping("/{paymentId}/refunds/{refundId}/result")
+    public BankRefundResultResponse applyRefundResult(
+            @PathVariable UUID paymentId, @PathVariable UUID refundId,
+            @Valid @RequestBody BankRefundResultRequest request) {
+        return new BankRefundResultResponse(refundService.resolveRefund(paymentId, refundId, request));
     }
 }

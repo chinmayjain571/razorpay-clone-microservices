@@ -8,20 +8,25 @@ import com.project.razorpay.common_lib.enums.SettlementActor;
 import com.project.razorpay.common_lib.enums.SettlementEvent;
 import com.project.razorpay.common_lib.enums.SettlementStatus;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
-import com.project.razorpay.operations_service.dto.BankTransferResult;
+import com.project.razorpay.operations_service.dto.BankSettlementResultRequest;
+import com.project.razorpay.operations_service.dto.BankTransferRequest;
 import com.project.razorpay.operations_service.entity.Settlement;
 import com.project.razorpay.operations_service.entity.SettlementPayment;
 import com.project.razorpay.operations_service.entity.SettlementPaymentId;
 import com.project.razorpay.operations_service.outbox.OutboxEventPublisher;
 import com.project.razorpay.operations_service.repository.SettlementPaymentRepository;
 import com.project.razorpay.operations_service.repository.SettlementRepository;
+import com.project.razorpay.operations_service.settlement.refund.RefundSettlementAdjustmentService;
+import com.project.razorpay.operations_service.settlement.state.SettlementTransitionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 @Slf4j
@@ -31,22 +36,23 @@ public class SettlementTransactionExecutor {
 
     private static final double FEE_RATE = 0.02;
     private static final double GST_RATE = 0.18;
+    private static final long TRANSFER_RETRY_DELAY_SECONDS = 30;
 
     private final SettlementRepository settlementRepository;
     private final SettlementPaymentRepository settlementPaymentRepository;
-    private final BankTransferProcessor bankTransferProcessor;
     private final SettlementTransitionService settlementTransitionService;
     private final OutboxEventPublisher outboxEventPublisher;
     private final SettlementIntegrationGateway settlementIntegrationGateway;
     private final RefundSettlementAdjustmentService refundSettlementAdjustmentService;
+    private final SettlementDestinationFingerprint destinationFingerprint;
 
     @Transactional
-    public void processForMerchant(UUID merchantId, LocalDate settlementDate) {
+    public Optional<BankTransferRequest> prepareTransfer(UUID merchantId, LocalDate settlementDate) {
         // Get this merchant's CAPTURED payments that are not settled yet.
         // Payment-service locks protect its selection transaction. SettlementPayment links below
         // reserve these IDs locally; the refund journal covers refunds after this snapshot.
         List<PaymentSettlementView> capturedPayments = settlementIntegrationGateway.findUnsettledCapturedPayments(merchantId);
-        if (capturedPayments.isEmpty()) return;
+        if (capturedPayments.isEmpty()) return Optional.empty();
 
         // A payment remains CAPTURED while its settlement is being processed, so check the
         // SettlementPayment links to find payments already used by a non-failed settlement.
@@ -62,7 +68,7 @@ public class SettlementTransactionExecutor {
                 .filter(payment -> !unavailablePaymentIds.contains(payment.paymentId()))
                 .toList();
 
-        if (unsettledPayments.isEmpty()) return;
+        if (unsettledPayments.isEmpty()) return Optional.empty();
 
         log.info("Processing {} unsettled payments for merchantId: {} on {} date",
                 unsettledPayments.size(), merchantId, settlementDate);
@@ -117,40 +123,83 @@ public class SettlementTransactionExecutor {
                 // The entire payable amount recovered earlier refunds. No zero-value bank transfer.
                 settlement.setBankReference("REFUND_OFFSET_" + settlement.getId());
                 settlementTransitionService.apply(settlement, SettlementEvent.ACCEPT, SettlementActor.SYSTEM);
-                resolveTransfer(settlement.getId(), null, null);
-                return;
+                resolveTransfer(settlement, null, null);
+                return Optional.empty();
             }
 
             SettlementBankDetails settlementBankDetails =
                     settlementIntegrationGateway.getSettlementBankDetails(merchantId);
-            BankTransferResult bankTransferResult = bankTransferProcessor.initiate(settlement.getId(), merchantId, settlement.getNetAmount(),
+            var request = new BankTransferRequest(settlement.getId(), merchantId, settlement.getNetAmount(),
                     settlementBankDetails.accountNumber(), settlementBankDetails.ifsc());
-
-            settlement.setBankReference(bankTransferResult.registrationRef());
-            settlementTransitionService.apply(
-                    settlement,
-                    SettlementEvent.ACCEPT,
-                    SettlementActor.BANK
-            );
-
+            settlement.setTransferDestinationFingerprint(destinationFingerprint.fingerprint(request));
+            settlement.setNextTransferRetryAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(TRANSFER_RETRY_DELAY_SECONDS));
+            return Optional.of(request);
         } catch (Exception e) {
             log.error("Settlement failed for settlementId: {} on date: {}", settlement.getId(), settlementDate, e);
             failInitiation(settlement, e);
+            return Optional.empty();
         }
     }
 
     @Transactional
-    public void resolveTransfer(UUID settlementId,
-                                String errorCode, String errorDescription) {
+    public Optional<Settlement> claimTransferRetry(UUID settlementId) {
+        var candidate = settlementRepository.findByIdForUpdate(settlementId);
+        if (candidate.isEmpty()) {
+            return Optional.empty();
+        }
+        var settlement = candidate.get();
+        var now = LocalDateTime.now(ZoneOffset.UTC);
+        if (settlement.getStatus() != SettlementStatus.INITIATED || settlement.getNextTransferRetryAt() == null
+                || settlement.getNextTransferRetryAt().isAfter(now)) {
+            return Optional.empty();
+        }
 
-        Settlement settlement = settlementRepository.findByIdForUpdate(settlementId).orElseThrow(
-                () -> new ResourceNotFoundException("Settlement", settlementId));
+        // Delay the next attempt while this worker contacts the bank outside the transaction.
+        settlement.setNextTransferRetryAt(now.plusSeconds(TRANSFER_RETRY_DELAY_SECONDS));
+        return candidate;
+    }
 
+    @Transactional
+    public void acceptTransfer(UUID settlementId, String registrationRef) {
+        Settlement settlement = settlementRepository.findByIdForUpdate(settlementId)
+                .orElseThrow(() -> new ResourceNotFoundException("Settlement", settlementId));
+        if (settlement.getStatus() != SettlementStatus.INITIATED) {
+            return;
+        }
+        settlement.setBankReference(registrationRef);
+        settlement.setNextTransferRetryAt(null);
+        settlementTransitionService.apply(settlement, SettlementEvent.ACCEPT, SettlementActor.BANK);
+    }
+
+    @Transactional
+    public SettlementStatus resolveTransfer(UUID settlementId, BankSettlementResultRequest result) {
+        Settlement settlement = settlementRepository.findByIdForUpdate(settlementId)
+                .orElseThrow(() -> new ResourceNotFoundException("Settlement", settlementId));
+
+        // Ask the bank to retry if the registration response has not been saved yet.
+        if (settlement.getStatus() == SettlementStatus.INITIATED) {
+            return SettlementStatus.INITIATED;
+        }
+        if (!result.registrationRef().equals(settlement.getBankReference())) {
+            throw new ResourceNotFoundException("Settlement", settlementId);
+        }
+
+        String errorCode = null;
+        if (!result.success()) {
+            errorCode = StringUtils.hasText(result.errorCode()) ? result.errorCode() : "BANK_TRANSFER_FAILED";
+        }
+        resolveTransfer(settlement, errorCode, result.errorDescription());
+        return settlement.getStatus();
+    }
+
+    private void resolveTransfer(Settlement settlement, String errorCode, String errorDescription) {
         if (settlement.getStatus() != SettlementStatus.PENDING) {
             log.info("Settlement resolved, skipping for id: {}", settlement.getId());
             return;
         }
 
+        UUID settlementId = settlement.getId();
+        settlement.setTransferDestinationFingerprint(null);
         if (errorCode == null) {
             settlementTransitionService.apply(settlement, SettlementEvent.COMPLETE, SettlementActor.BANK);
             settlement.setProcessedAt(LocalDateTime.now());

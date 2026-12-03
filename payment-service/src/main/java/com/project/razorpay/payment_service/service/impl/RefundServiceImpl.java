@@ -3,6 +3,7 @@ package com.project.razorpay.payment_service.service.impl;
 import com.project.razorpay.common_lib.enums.RefundStatus;
 import com.project.razorpay.common_lib.exception.DuplicateResourceException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
+import com.project.razorpay.payment_service.dto.request.BankRefundResultRequest;
 import com.project.razorpay.payment_service.dto.request.RefundRequest;
 import com.project.razorpay.payment_service.dto.response.RefundResponse;
 import com.project.razorpay.payment_service.mapper.RefundMapper;
@@ -78,8 +79,7 @@ public class RefundServiceImpl implements RefundService {
     }
 
     @Override
-    public void resolveRefund(UUID refundId, boolean success, String bankReference,
-                              String errorCode, String errorDescription) {
-        transactionExecutor.resolveRefund(refundId, success, bankReference, errorCode, errorDescription);
+    public RefundStatus resolveRefund(UUID paymentId, UUID refundId, BankRefundResultRequest result) {
+        return transactionExecutor.resolveRefund(paymentId, refundId, result);
     }
 }

@@ -23,9 +23,9 @@ public class SettlementEngine {
 
     private final MerchantServiceClient merchantServiceClient;
     private final SettlementTransactionExecutor settlementTransactionExecutor;
+    private final SettlementTransferService settlementTransferService;
 
-    @Scheduled(fixedDelay = 10000) // for testing
-    //@Scheduled(cron = "0 0 23 * * *")
+    @Scheduled(cron = "0 0 23 * * *") // Runs every day at 11:00 PM
     @SchedulerLock(name = "operations-service-settlement-engine", lockAtMostFor = "2h", lockAtLeastFor = "1m")
     public void runScheduled() {
         log.info("Nightly settlement running..");
@@ -40,9 +40,9 @@ public class SettlementEngine {
 
             List<Future<?>> futures = new ArrayList<>();
             for (UUID merchantId: merchantIds) {
-                futures.add(executorService.submit(() -> {
-                    settlementTransactionExecutor.processForMerchant(merchantId, LocalDate.now());
-                }));
+                futures.add(executorService.submit(() -> settlementTransactionExecutor
+                        .prepareTransfer(merchantId, LocalDate.now())
+                        .ifPresent(settlementTransferService::submitTransfer)));
             }
 
             for (Future<?> f: futures) {

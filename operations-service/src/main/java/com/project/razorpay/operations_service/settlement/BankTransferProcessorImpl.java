@@ -1,25 +1,19 @@
 package com.project.razorpay.operations_service.settlement;
 
-import com.project.razorpay.common_lib.entity.Money;
-import com.project.razorpay.common_lib.util.RandomizerUtil;
+import com.project.razorpay.operations_service.client.MockBankSettlementClient;
+import com.project.razorpay.operations_service.dto.BankTransferRequest;
 import com.project.razorpay.operations_service.dto.BankTransferResult;
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.UUID;
-
 @Component
-@Slf4j
+@RequiredArgsConstructor
 public class BankTransferProcessorImpl implements BankTransferProcessor {
+
+    private final MockBankSettlementClient bankClient;
+
     @Override
-    public BankTransferResult initiate(UUID settlementId, UUID merchantId, Money amount, String bankAccount, String ifsc) {
-        // Call the Bank API
-
-        String registrationRef = "TXN_"+ RandomizerUtil.randomBase64(12);
-
-        log.debug("Bank Transfer call completed for settlementId: {}, registrationRef: {}",
-                settlementId, registrationRef);
-
-        return new BankTransferResult(registrationRef);
+    public BankTransferResult initiate(BankTransferRequest request) {
+        return bankClient.registerTransfer(request);
     }
 }
