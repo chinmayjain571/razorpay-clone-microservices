@@ -1,0 +1,117 @@
+name: Backend Docker images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOCKERHUB_USERNAME: chinmay189jain
+
+jobs:
+  detect:
+    name: Select backend services
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.changes.outputs.services }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare the push range
+        id: changes
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          services = {
+              "api-gateway-service": True,
+              "config-service": False,
+              "discovery-service": False,
+              "merchant-service": True,
+              "operations-service": True,
+              "payment-service": True,
+              "vault-service": True,
+          }
+
+          before = os.environ["BEFORE_SHA"]
+          build_all = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+          if not build_all:
+              previous_commit = subprocess.run(
+                  ["git", "cat-file", "-e", f"{before}^{{commit}}"],
+                  capture_output=True,
+              )
+              build_all = previous_commit.returncode != 0
+
+          changed_directories = set()
+          if not build_all:
+              changed_files = subprocess.check_output([
+                  "git", "diff", "--name-only", "--no-renames", "-z",
+                  before, os.environ["GITHUB_SHA"], "--",
+              ])
+              changed_directories = {
+                  os.fsdecode(path).partition("/")[0]
+                  for path in changed_files.split(b"\0") if path
+              }
+
+          selected = [
+              {"name": name, "needs_common_lib": needs_common_lib}
+              for name, needs_common_lib in services.items()
+              if build_all
+              or name in changed_directories
+              or (needs_common_lib and "common-lib" in changed_directories)
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print("services=" + json.dumps(selected), file=output)
+          print("Selected services:", ", ".join(item["name"] for item in selected) or "none")
+          PY
+
+  publish:
+    name: Publish ${{ matrix.service.name }}
+    needs: detect
+    if: needs.detect.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.detect.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '23'
+          cache: maven
+
+      - name: Install the shared library
+        if: matrix.service.needs_common_lib
+        run: mvn --batch-mode --no-transfer-progress -f common-lib/pom.xml install
+
+      - name: Sign in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push the commit image
+        env:
+          SERVICE: ${{ matrix.service.name }}
+        run: |
+          mvn --batch-mode --no-transfer-progress -f "$SERVICE/pom.xml" compile \
+            com.google.cloud.tools:jib-maven-plugin:3.5.2:build \
+            "-Djib.from.image=eclipse-temurin:25-jre" \
+            "-Djib.to.image=docker.io/$DOCKERHUB_USERNAME/razorpay-$SERVICE:$GITHUB_SHA" \
+            "-Djib.to.tags=$GITHUB_SHA"
