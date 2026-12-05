@@ -1,15 +1,13 @@
 spring:
   config:
-    import:
-      - "optional:file:./config-service/.env[.properties]"
-      - "optional:file:./.env[.properties]"
+    import: "optional:file:${RAZORPAY_CONFIG_ENV_FILE:./.env}[.properties]"
 
   application:
     name: config-service
 
   cloud:
     config.server.git:
-      uri: https://github.com/19bce10143/distributed-razorpay-config
+      uri: ${GIT_URL}
       username: ${GIT_USERNAME}
       password: ${GIT_TOKEN}
       default-label: main

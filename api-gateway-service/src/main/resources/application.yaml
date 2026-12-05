@@ -3,6 +3,5 @@ spring:
     name: api-gateway-service
   config:
     import:
-      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}
-      - "optional:file:./api-gateway-service/.env[.properties]"
-      - "optional:file:./.env[.properties]"
+      - "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+      - "optional:file:${RAZORPAY_ENV_FILE:./.env}[.properties]"

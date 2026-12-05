@@ -11,12 +11,16 @@ public final class MockBankRestClientFactory {
         this.timeouts = timeouts;
     }
 
-    public RestClient create(String baseUrl, String signingSecret) {
+    public RestClient create(String baseUrl, String apiKey, String signingSecret) {
         var requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(timeouts.connectTimeout());
         requestFactory.setReadTimeout(timeouts.readTimeout());
 
         var builder = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory);
+        // Use the shared bank key when it is configured.
+        if (!apiKey.isBlank()) {
+            builder.defaultHeaders(headers -> headers.setBearerAuth(apiKey));
+        }
         if (!signingSecret.isBlank()) {
             // Sign each request just before sending it to the bank.
             builder.requestInterceptor(new MockBankRequestSigner(signingSecret));

@@ -5,6 +5,8 @@ import com.project.razorpay.common_lib.dto.PaymentProcessorResponse;
 import com.project.razorpay.common_lib.entity.Money;
 import com.project.razorpay.common_lib.enums.PaymentMethod;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -18,16 +20,19 @@ public class MockBankSessionClient {
 
     private final RestClient restClient;
     private final String apiKey;
+    private final CircuitBreaker circuitBreaker;
 
     public MockBankSessionClient(
             String baseUrl,
             String apiKey,
             String signingSecret,
-            MockBankRestClientFactory clientFactory
+            MockBankRestClientFactory clientFactory,
+            CircuitBreaker circuitBreaker
     ) {
         this.apiKey = apiKey;
+        this.circuitBreaker = circuitBreaker;
         // Keep Bearer-only deployments working while the bank adds signature verification.
-        restClient = clientFactory.create(baseUrl, signingSecret);
+        restClient = clientFactory.create(baseUrl, apiKey, signingSecret);
     }
 
     public PaymentProcessorResponse openSession(PaymentProcessorRequest request) {
@@ -43,13 +48,12 @@ public class MockBankSessionClient {
 
         try {
             var bankRequest = new OpenSessionRequest(request.paymentId(), request.method(), request.amount(), card);
-            var session = restClient.post()
+            // Let the breaker see HTTP failures before mapping them to payment results.
+            var session = circuitBreaker.executeSupplier(() -> restClient.post()
                     .uri("/internal/bank-sessions")
-                    // The bank still checks this header during the signing rollout.
-                    .headers(headers -> headers.setBearerAuth(apiKey))
                     .body(bankRequest)
                     .retrieve()
-                    .body(OpenSessionResponse.class);
+                    .body(OpenSessionResponse.class));
 
             if (session == null || session.sessionId() == null || !isBrowserUrl(session.redirectUrl())) {
                 log.warn("Mock Bank returned an invalid session for paymentId={}", request.paymentId());
@@ -58,7 +62,7 @@ public class MockBankSessionClient {
 
             // The session ID is the processor reference. The bank can supply a bank reference on approval.
             return new PaymentProcessorResponse.Pending(session.sessionId().toString(), null, session.redirectUrl().toString());
-        } catch (RestClientException ex) {
+        } catch (RestClientException | CallNotPermittedException ex) {
             if (request.method() == PaymentMethod.CARD && ex instanceof RestClientResponseException response
                     && response.getStatusCode().value() == 422) {
                 return new PaymentProcessorResponse.Failure("CARD_DECLINED", "Mock Bank could not verify the demo card");

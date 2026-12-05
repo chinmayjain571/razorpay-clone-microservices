@@ -16,12 +16,12 @@ public class MockBankSettlementClient {
     private final boolean signingConfigured;
 
     public MockBankSettlementClient(
-            @Value("${app.mock-bank.settlement-base-url:${app.mock-bank.base-url:${MOCK_BANK_URL:http://localhost:8086}}}")
-            String bankUrl,
+            @Value("${BANK_URL}") String bankUrl,
+            @Value("${MOCK_BANK_API_KEY:}") String apiKey,
             @Value("${MOCK_BANK_SIGNING_SECRET:}") String signingSecret,
             MockBankRestClientFactory clientFactory
     ) {
-        restClient = clientFactory.create(bankUrl, signingSecret);
+        restClient = clientFactory.create(bankUrl, apiKey, signingSecret);
         signingConfigured = !signingSecret.isBlank();
     }
 
