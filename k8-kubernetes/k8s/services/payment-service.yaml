@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: razorpay-core
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+    spec:
+      containers:
+        - name: payment-service
+          image: chinmay189jain/razorpay-payment-service:45484019dc5383289da8d8ecde3615249ccecb2a
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 9020
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: MERCHANT_SERVICE_URI
+              value: http://merchant-service
+            - name: VAULT_SERVICE_URI
+              value: http://vault-service
+            - name: MOCK_BANK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mock-bank-secrets
+                  key: MOCK_BANK_API_KEY
+            - name: MOCK_BANK_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mock-bank-secrets
+                  key: MOCK_BANK_SIGNING_SECRET
+            - name: PAYMENT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: PAYMENT_DB_PASSWORD
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 4
+              memory: 8Gi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 9020
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  namespace: razorpay-core
+spec:
+  selector:
+    app: payment-service
+  ports:
+    - port: 80
+      targetPort: 9020

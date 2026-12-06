@@ -10,6 +10,7 @@ target/
 .env
 .env.*
 !.env.example
+/k8-kubernetes/k8s/k8s-secrets.env
 
 # Logs
 *.log
