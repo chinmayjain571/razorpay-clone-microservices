@@ -33,6 +33,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     List<Payment> findAllByOrder_IdAndMerchantId(UUID orderId, UUID merchantId);
 
+    boolean existsByOrder_IdAndCapturedAtIsNotNull(UUID orderId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.id = :paymentId and p.merchantId = :merchantId")
     Optional<Payment> findByIdAndMerchantIdForUpdate(UUID paymentId, UUID merchantId);

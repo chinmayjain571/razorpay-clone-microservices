@@ -1,0 +1,164 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  fontFamily: 'Segoe UI, Arial, sans-serif'
+  themeVariables:
+    fontFamily: 'Segoe UI, Arial, sans-serif'
+    fontSize: '18px'
+    background: '#ffffff'
+    primaryColor: '#e6f2f5'
+    primaryBorderColor: '#317488'
+    primaryTextColor: '#142f40'
+    secondaryColor: '#f0f4f9'
+    tertiaryColor: '#ffffff'
+    lineColor: '#405d70'
+    textColor: '#142f40'
+    edgeLabelBackground: '#ffffff'
+    clusterBkg: '#f7fafc'
+    clusterBorder: '#abbecb'
+    actorBkg: '#e6f2f5'
+    actorBorder: '#317488'
+    actorTextColor: '#142f40'
+    signalColor: '#304f64'
+    signalTextColor: '#142f40'
+    labelBoxBkgColor: '#edf3f8'
+    labelTextColor: '#142f40'
+    noteBkgColor: '#fff5de'
+    noteBorderColor: '#b2853d'
+    noteTextColor: '#443521'
+  block:
+    padding: 14
+---
+block-beta
+  %% For export, use opaque edge labels so diagonal connectors stay behind the text.
+  %% Mermaid CLI CSS override: .edgeLabel rect { opacity: 1 !important; }
+  %% Service endpoints, Deployments and Pods share a column in the four domain workloads.
+  %% Solid arrows show request paths. Dotted arrows show ownership and configuration.
+  %% Host applications and the merchant endpoint are outside the Minikube cluster.
+  %% Compact SVG export aligns each group on four columns and fits row heights to the text.
+  %% Fit K around the rows beginning with Boundary and NS around those beginning with Name.
+  columns 4
+  Host["kubectl port-forward<br/>localhost:8080"]
+  Web["Browser · Checkout<br/>Mock Merchant"]
+  Bank["Mock Bank :8086<br/>host.minikube.internal"]
+  Hook["External merchant<br/>Configured webhook URL"]
+
+  block:K:4
+    columns 4
+    Boundary["Minikube cluster"]
+    space:3
+    block:NS:4
+      columns 4
+      Name["Namespace<br/>razorpay-core"]
+      NodePort["Service · api-gateway :80<br/>NodePort 30080"]
+      Out["Payment · Vault<br/>Operations"]
+      Send("Operations Pod")
+      GD["Deployment<br/>api-gateway"]
+      GP("API Gateway Pod :8080"):2
+      Legend["Solid · requests<br/>Dotted · control"]
+      space:4
+      %% Individual Service selectors and workload ownership
+      MS["merchant-service<br/>ClusterIP :80"]
+      PS["payment-service<br/>ClusterIP :80"]
+      VS["vault-service<br/>ClusterIP :80"]
+      OS["operations-service<br/>ClusterIP :80"]
+      MP("Merchant Pod :9010")
+      PP("Payment Pod :9020")
+      VP("Vault Pod :9040")
+      OP("Operations Pod :9030")
+      MD["Deployment<br/>Merchant"]
+      PD["Deployment<br/>Payment"]
+      VD["Deployment<br/>Vault"]
+      OD["Deployment<br/>Operations"]
+
+      Internal["Internal HTTP via Service DNS  ·  Configuration and credentials"]:4
+      PayCalls("Payment Pod")
+      PayTo["Merchant · Vault<br/>Services :80"]
+      OpsCalls("Operations Pod")
+      OpsTo["Merchant · Payment<br/>Services :80"]
+
+      %% Configuration and bootstrap
+      Clients["Gateway and four<br/>domain pods"]
+      CS["config-service<br/>ClusterIP :8888"]
+      CP("Config Pod :8888<br/>Git backend")
+      CD["Deployment<br/>config-service"]
+      ENV["ConfigMap<br/>app-config"]
+      EnvTo["Six Deployments<br/>Profile and URLs"]
+      SEC["Secret<br/>app-secrets"]
+      SecTo["Six Deployments<br/>Postgres · Grafana"]
+      BAuth["Bank authentication"]
+      BTo["Gateway<br/>Callback keys"]
+      BSEC["Secret<br/>mock-bank-secrets"]
+      BOut["Payment · Vault<br/>Operations"]
+
+      %% The five monitored applications are the gateway and the four domain workloads.
+      State["Infrastructure  ·  Six StatefulSets with headless Services  ·  Five persistent volume claims"]:4
+      SQL["Four domain pods<br/>SQL"]
+      Cache["API key cache<br/>Webhook schedule"]
+      Events["Payment · Operations<br/>Domain events"]
+      Traces["Gateway and four<br/>domain pods"]
+      DB["PostgreSQL :5432<br/>PVC 10 Gi"]
+      R["Redis :6379<br/>PVC 2 Gi"]
+      F["Kafka :9092<br/>PVC 10 Gi"]
+      Z["Zipkin :9411<br/>Span export target"]
+      G["Grafana :3000<br/>PVC 2 Gi · PromQL"]
+      P["Prometheus :9090<br/>PVC 5 Gi"]
+      Targets["Scrape every 5 s<br/>/actuator/prometheus"]
+      Scope["Gateway and four<br/>domain Services :80"]
+    end
+  end
+  %% kubectl resolves the Service port to the selected Pod's target port.
+  %% Port-forwarding is an alternative to connecting to node port 30080.
+  Host -- "8080:80" --> NodePort
+  Web -- "HTTP" --> NodePort
+  Send -- "Signed POST" --> Hook
+  Bank -- "Callback" --> NodePort
+  Out -- "Bank API" --> Bank
+  CS --> CP
+  CD -.-> CP
+  NodePort --> GP
+  GD -.-> GP
+  GP -- "Auth · API keys<br/>Webhook setup" --> MS
+  GP -- "Orders · Checkout<br/>Payments · Refunds<br/>Bank callbacks" --> PS
+  GP -- "Card vault<br/>Tokenization" --> VS
+  GP -- "/webhook/** route<br/>Settlement callbacks" --> OS
+  MS --> MP
+  PS --> PP
+  VS --> VP
+  OS --> OP
+  MD -.-> MP
+  PD -.-> PP
+  VD -.-> VP
+  OD -.-> OP
+  PayCalls --> PayTo
+  OpsCalls --> OpsTo
+  Clients --> CS
+  ENV -.-> EnvTo
+  SEC -.-> SecTo
+  BSEC -.-> BTo
+  BSEC -.-> BOut
+  SQL --> DB
+  Cache --> R
+  Events --> F
+  G --> P
+  P --> Targets
+  Targets --> Scope
+  Traces --> Z
+  classDef heading fill:#cde7ec,stroke:#317488,color:#142f40,font-weight:600
+  classDef metrics fill:#daebdf,stroke:#50866b,color:#18392b
+  classDef core fill:#cde7ec,stroke:#317488,stroke-width:2px,color:#142f40
+  classDef external fill:#fff5de,stroke:#b2853d,color:#443521
+  classDef plain fill:transparent,stroke:none,color:#142f40
+  classDef control fill:#f0f4f9,stroke:#7891a2,color:#142f40
+  class Web,Bank,Hook external
+  class CP,MP,PP,VP,OP,GP,Send core
+  class GD,CD,MD,PD,VD,OD control
+  class Host,Boundary,Legend,BAuth plain
+  class Name heading
+  class Internal,State heading
+  class PayCalls,OpsCalls core
+  class G,P,Z metrics
+  class DB,R,F,ENV,SEC,BSEC control
+  style K fill:#ffffff,stroke:#317488,stroke-width:2px
+  style NS fill:#f7fafc,stroke:#7891a2

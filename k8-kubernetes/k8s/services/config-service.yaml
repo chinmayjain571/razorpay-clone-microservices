@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: config-service
-          image: chinmay189jain/razorpay-config-service:45484019dc5383289da8d8ecde3615249ccecb2a
+          image: chinmay189jain/razorpay-config-service:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8888

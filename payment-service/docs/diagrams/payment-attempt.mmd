@@ -1,0 +1,69 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  fontFamily: 'Segoe UI, Arial, sans-serif'
+  themeVariables:
+    fontFamily: 'Segoe UI, Arial, sans-serif'
+    fontSize: '17px'
+    background: '#ffffff'
+    primaryColor: '#e6f2f5'
+    primaryBorderColor: '#317488'
+    primaryTextColor: '#142f40'
+    secondaryColor: '#f0f4f9'
+    tertiaryColor: '#ffffff'
+    lineColor: '#405d70'
+    textColor: '#142f40'
+    edgeLabelBackground: '#ffffff'
+    clusterBkg: '#f7fafc'
+    clusterBorder: '#abbecb'
+    actorBkg: '#e6f2f5'
+    actorBorder: '#317488'
+    actorTextColor: '#142f40'
+    signalColor: '#304f64'
+    signalTextColor: '#142f40'
+    labelBoxBkgColor: '#edf3f8'
+    labelTextColor: '#142f40'
+    noteBkgColor: '#fff5de'
+    noteBorderColor: '#b2853d'
+    noteTextColor: '#443521'
+  themeCSS: |
+    .messageText, .messageText tspan, .loopText, .loopText tspan { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+  sequence:
+    mirrorActors: false
+    actorMargin: 32
+    messageMargin: 22
+    diagramMarginX: 20
+    diagramMarginY: 16
+---
+sequenceDiagram
+    accTitle: One successful capture per order
+    accDescr: Payment commits the attempt before bank registration. On approval, Payment locks the order before the payment and checks for a prior capture. A successful capture marks the order paid. A late approval cancels only the local attempt and preserves the bank reference and authorization time. Manual capture uses the same check.
+    participant G as API Gateway
+    participant P as Payment Service
+    participant D as PostgreSQL
+    participant B as Mock Bank
+    G->>P: Initiate for bound order
+    P->>D: Lock order, increment attempts
+    P->>D: Commit AUTHORIZING and log
+    P->>B: Request session via method adapter
+    Note over P,B: Cards go through Vault. UPI and net banking call the bank directly.
+    B-->>P: Session ID and redirect URL
+    P->>D: Save session and outbox event
+    P-->>G: Return redirect to checkout
+    Note over G,B: Customer completes the bank step
+    B->>G: Bank approves the attempt
+    G->>P: Forward verified callback
+    P->>D: Lock order, then payment
+    Note over G,B: Verify the session. Repeat callbacks return the saved status.
+    P->>D: Check for PAID or a prior capture
+    alt Unpaid order, capture succeeds
+        P->>P: Set AUTHORIZED, then request capture
+        P->>D: Payment CAPTURED, order PAID
+    else Order already paid
+        P->>D: Mark local attempt CANCELLED
+        Note over G,B: ORDER_ALREADY_PAID — Skip capture and retain the bank approval. No bank reversal occurs.
+    end
+    P->>D: Commit states, logs and outbox event
+    P-->>G: Current payment status
+    Note over G,B: Manual capture uses the same check and rejects paid orders without changing payment status.

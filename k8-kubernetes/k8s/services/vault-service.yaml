@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: vault-service
-          image: chinmay189jain/razorpay-vault-service:45484019dc5383289da8d8ecde3615249ccecb2a
+          image: chinmay189jain/razorpay-vault-service:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 9040

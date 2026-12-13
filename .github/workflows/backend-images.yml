@@ -58,10 +58,12 @@ jobs:
               changed_files = subprocess.check_output([
                   "git", "diff", "--name-only", "--no-renames", "-z",
                   before, os.environ["GITHUB_SHA"], "--",
+                  ":(exclude,glob,icase)**/README.md",
               ])
+              paths = [os.fsdecode(path) for path in changed_files.split(b"\0") if path]
+              build_all = ".github/workflows/backend-images.yml" in paths
               changed_directories = {
-                  os.fsdecode(path).partition("/")[0]
-                  for path in changed_files.split(b"\0") if path
+                  path.partition("/")[0] for path in paths
               }
 
           selected = [
@@ -81,6 +83,9 @@ jobs:
     needs: detect
     if: needs.detect.outputs.services != '[]'
     runs-on: ubuntu-latest
+    concurrency:
+      group: backend-image-${{ matrix.service.name }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +111,7 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push the commit image
+      - name: Build and push the commit and latest tags
         env:
           SERVICE: ${{ matrix.service.name }}
         run: |
@@ -114,4 +119,4 @@ jobs:
             com.google.cloud.tools:jib-maven-plugin:3.5.2:build \
             "-Djib.from.image=eclipse-temurin:25-jre" \
             "-Djib.to.image=docker.io/$DOCKERHUB_USERNAME/razorpay-$SERVICE:$GITHUB_SHA" \
-            "-Djib.to.tags=$GITHUB_SHA"
+            "-Djib.to.tags=latest"

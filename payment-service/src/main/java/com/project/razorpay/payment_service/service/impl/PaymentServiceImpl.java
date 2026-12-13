@@ -4,6 +4,7 @@ import com.project.razorpay.common_lib.enums.EventAggregateType;
 import com.project.razorpay.common_lib.enums.OrderStatus;
 import com.project.razorpay.common_lib.enums.PaymentEvent;
 import com.project.razorpay.common_lib.enums.PaymentStatus;
+import com.project.razorpay.common_lib.exception.BusinessRuleViolationException;
 import com.project.razorpay.common_lib.exception.ResourceNotFoundException;
 import com.project.razorpay.payment_service.dto.request.PaymentInitRequest;
 import com.project.razorpay.payment_service.dto.response.PaymentResponse;
@@ -85,43 +86,44 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public PaymentResponse capture(UUID merchantId, UUID paymentId) {
-//      Payment payment = paymentRepository.findByIdAndMerchantId(paymentId, merchantId)
-//                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
-
+        UUID orderId = paymentRepository.findOrderIdByIdAndMerchantId(paymentId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        OrderRecord order = orderRepository.findByIdAndMerchantIdForUpdate(orderId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         Payment payment = paymentRepository.findByIdAndMerchantIdForUpdate(paymentId, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 
+        if (isAlreadyPaid(order)) {
+            throw new BusinessRuleViolationException("ORDER_ALREADY_PAID", "Order already has a captured payment");
+        }
+
+        captureAuthorizedPayment(order, payment);
+        publishStatusChange(payment);
+        return paymentMapper.toResponse(payment);
+    }
+
+    private boolean isAlreadyPaid(OrderRecord order) {
+        // Earlier manual captures recorded capturedAt without marking the order PAID.
+        return order.getOrderStatus() == OrderStatus.PAID
+                || paymentRepository.existsByOrder_IdAndCapturedAtIsNotNull(order.getId());
+    }
+
+    private void captureAuthorizedPayment(OrderRecord order, Payment payment) {
         paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_REQUEST);
 
-        PaymentResult paymentResult = paymentGatewayRouter.capture(payment.getMethod(), paymentId);
+        PaymentResult paymentResult = paymentGatewayRouter.capture(payment.getMethod(), payment.getId());
 
-        if(paymentResult instanceof PaymentResult.Success success) {
-            //payment.setStatus(PaymentStatus.CAPTURED);
+        if (paymentResult instanceof PaymentResult.Success) {
             paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_SUCCESS);
             payment.setCapturedAt(LocalDateTime.now());
-            log.info("Payment captured, paymentID: {}", paymentId);
-        } else if(paymentResult instanceof PaymentResult.Failure failure) {
-            //payment.setStatus(PaymentStatus.AUTHORIZED);
+            order.setOrderStatus(OrderStatus.PAID);
+            log.info("Payment captured, paymentID: {}", payment.getId());
+        } else if (paymentResult instanceof PaymentResult.Failure failure) {
             paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_FAIL);
             payment.setErrorCode(failure.errorCode());
             payment.setErrorDescription(failure.errorDescription());
-            log.warn("Payment capture failed, paymentID: {}", paymentId);
+            log.warn("Payment capture failed, paymentID: {}", payment.getId());
         }
-
-        payment = paymentRepository.save(payment);
-
-        eventPublisher.publish(EventAggregateType.PAYMENT, payment.getId(), "PAYMENT_STATUS_CHANGED",
-                Map.of("orderId", payment.getOrder().getId().toString(),
-                        "paymentId", payment.getId().toString(),
-                        "merchantId", merchantId.toString(),
-                        "paymentStatus", payment.getStatus().name(),
-                        "amountUnits", payment.getAmount().getAmountUnits(),
-                        "amountCurrency", payment.getAmount().getCurrency(),
-                        "paymentMethod", payment.getMethod()
-                )
-        );
-
-        return paymentMapper.toResponse(payment);
     }
 
     @Override
@@ -146,22 +148,17 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         if (approved) {
-            paymentTransitionService.apply(payment, PaymentEvent.AUTHORIZE_SUCCESS);
             payment.setBankReference(bankReference);
             payment.setAuthorizedAt(LocalDateTime.now());
 
-            // Auto-capture
-            paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_REQUEST);
-            PaymentResult captureResult = paymentGatewayRouter.capture(payment.getMethod(), paymentId);
-
-            if (captureResult instanceof PaymentResult.Success) {
-                paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_SUCCESS);
-                payment.setCapturedAt(LocalDateTime.now());
-                orderRecord.setOrderStatus(OrderStatus.PAID);
-            } else if (captureResult instanceof PaymentResult.Failure failure) {
-                paymentTransitionService.apply(payment, PaymentEvent.CAPTURE_FAIL);
-                payment.setErrorCode(failure.errorCode());
-                payment.setErrorDescription(failure.errorDescription());
+            if (isAlreadyPaid(orderRecord)) {
+                // Cancel only the local attempt. The bank approval remains recorded.
+                paymentTransitionService.apply(payment, PaymentEvent.CANCEL);
+                payment.setErrorCode("ORDER_ALREADY_PAID");
+                payment.setErrorDescription("Bank approved the attempt, but capture was skipped because the order was already paid");
+            } else {
+                paymentTransitionService.apply(payment, PaymentEvent.AUTHORIZE_SUCCESS);
+                captureAuthorizedPayment(orderRecord, payment);
             }
         } else {
             paymentTransitionService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
@@ -169,11 +166,13 @@ public class PaymentServiceImpl implements PaymentService {
             payment.setErrorDescription(errorDescription);
         }
 
-        paymentRepository.save(payment);
-        orderRepository.save(orderRecord);
+        publishStatusChange(payment);
+        return payment.getStatus();
+    }
 
+    private void publishStatusChange(Payment payment) {
         eventPublisher.publish(EventAggregateType.PAYMENT, payment.getId(), "PAYMENT_STATUS_CHANGED",
-                Map.of("orderId", orderId.toString(),
+                Map.of("orderId", payment.getOrder().getId().toString(),
                         "paymentId", payment.getId().toString(),
                         "merchantId", payment.getMerchantId().toString(),
                         "paymentStatus", payment.getStatus().name(),
@@ -182,6 +181,5 @@ public class PaymentServiceImpl implements PaymentService {
                         "paymentMethod", payment.getMethod()
                 )
         );
-        return payment.getStatus();
     }
 }
